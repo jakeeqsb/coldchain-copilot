@@ -87,9 +87,13 @@ Each kind of data is modeled for the question it has to answer, and a specific M
 | Document search | Unknown document; other shippers' contracts must stay out | Chunk = text + embedding + owner metadata | Voyage AI embeddings; `$vectorSearch` with a metadata filter |
 | Conversations | Follow-ups need earlier results | Checkpoint documents per thread | LangGraph `MongoDBSaver` |
 
+As it grows, the same cluster scales in stages instead of splitting data across systems: analytics and search nodes take reads off the operational nodes, only `readings` is sharded once it outgrows one shard, and zone sharding keeps shipper data in its region when data residency requires it. Ontology and clauses are small and read-mostly, so they stay where the verdict queries are.
+
+![Four stages of scaling one cluster: replica set, workload isolation, sharding readings, and zone sharding by region](./design/images/screens/why-mongodb-scaling.png)
+
 What MongoDB does not do here: the LLM writes answers, application code (`rules.py`) decides whether a clause triggers, and no actions are carried out (the demo is read-only).
 
-The full story, with the costs of the five-store setup, the limits of RAG alone, document examples, and diagrams: [`design/why-mongodb.md`](./design/why-mongodb.md). Field-level schemas and tradeoffs: [`design/entities.md`](./design/entities.md) and [`design/decisions.md`](./design/decisions.md).
+The full story, with the costs of the five-store setup, the limits of RAG alone, document examples, the scaling stages, and diagrams: [`design/why-mongodb.md`](./design/why-mongodb.md). Field-level schemas and tradeoffs: [`design/entities.md`](./design/entities.md) and [`design/decisions.md`](./design/decisions.md).
 
 ---
 

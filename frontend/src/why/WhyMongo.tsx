@@ -1,11 +1,12 @@
 // Why MongoDB tab: the two architectures, the limits of plain RAG, one
-// modeling story per kind of data, and what MongoDB does and does not do.
+// modeling story per kind of data, how the cluster grows with scale, and
+// what MongoDB does and does not do.
 
 import type { ReactNode } from "react";
 
 import type { Language } from "../i18n";
 import { COPY, DOCS, STORY_ORDER } from "./content";
-import { CommonArchitecture, LookupLink, OurArchitecture, RagCompare, RefGraph, Runs } from "./diagrams";
+import { CommonArchitecture, LookupLink, OurArchitecture, RagCompare, RefGraph, Runs, Scaling } from "./diagrams";
 
 /** Renders **bold** and `code` in a line of copy. */
 function Inline({ text }: { text: string }) {
@@ -111,19 +112,44 @@ export default function WhyMongo({ language }: { language: Language }) {
 
       <section className="part" aria-labelledby="why-p4">
         <Head no={4} id="why-p4" title={c.p4.title} note={c.p4.note} />
+        <p className="why-lead">{c.p4.intro}</p>
+        <div className="wcard"><Scaling d={c.d} /></div>
+        <div className="stages">
+          {c.p4.stages.map((s, i) => (
+            <div key={s.name} className="stage">
+              <h4><span>{i + 1}</span>{s.name}</h4>
+              <p className="when">{s.when}</p>
+              <p><Inline text={s.body} /></p>
+              <ul>{s.mongo.map((m) => <li key={m}><Inline text={m} /></li>)}</ul>
+              <p className="here"><Inline text={s.keep} /></p>
+            </div>
+          ))}
+        </div>
+        <div className="wcard">
+          <h3>{c.p4.aside.title} <small>{c.p4.aside.tag}</small></h3>
+          <div className="aside3">
+            {c.p4.aside.items.map(([title, body]) => (
+              <div key={title}><h4>{title}</h4><p><Inline text={body} /></p></div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="part" aria-labelledby="why-p5">
+        <Head no={5} id="why-p5" title={c.p5.title} note={c.p5.note} />
         <div className="bound">
           <div className="wcard">
-            <h3><i className="sw-on" />{c.p4.does}</h3>
+            <h3><i className="sw-on" />{c.p5.does}</h3>
             <div className="rows">
-              {c.p4.doesRows.map(([what, how, who]) => (
+              {c.p5.doesRows.map(([what, how, who]) => (
                 <div key={what} className="row"><b>{what}</b><span>{who && <em>{who}</em>} {how}</span></div>
               ))}
             </div>
           </div>
           <div className="wcard">
-            <h3><i className="sw-off" />{c.p4.doesNot} <small>· {c.p4.who}</small></h3>
+            <h3><i className="sw-off" />{c.p5.doesNot} <small>· {c.p5.who}</small></h3>
             <div className="rows">
-              {c.p4.notRows.map(([what, who, how]) => (
+              {c.p5.notRows.map(([what, who, how]) => (
                 <div key={what} className="row"><b>{what}</b><span><em>{who}</em> {how}</span></div>
               ))}
             </div>

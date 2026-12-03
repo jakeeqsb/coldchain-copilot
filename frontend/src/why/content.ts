@@ -1,6 +1,7 @@
-// What the Why MongoDB tab says, in four parts: the two architectures, the
-// limits of plain RAG, one modeling story per kind of data, and what MongoDB
-// does and does not do here. Text may use **bold** and `code`.
+// What the Why MongoDB tab says, in five parts: the two architectures, the
+// limits of plain RAG, one modeling story per kind of data, how the cluster
+// grows with scale, and what MongoDB does and does not do here.
+// Text may use **bold** and `code`.
 
 import type { Language } from "../i18n";
 
@@ -63,6 +64,7 @@ export const DOCS: Record<string, string | string[]> = {
 
 type Point = { title: string; body: string; here: string };
 type Story = { name: string; tag: string; problem: string; model: string; mongo: string[]; result: string; caption: string; caption2?: string };
+type Stage = { name: string; when: string; body: string; mongo: string[]; keep: string };
 
 export type Copy = {
   lead: string;
@@ -70,7 +72,8 @@ export type Copy = {
   p1: { title: string; note: string; common: string; commonSub: string; ours: string; oursSub: string; points: Point[] };
   p2: { title: string; note: string; points: Point[] };
   p3: { title: string; note: string; stories: Record<string, Story> };
-  p4: { title: string; note: string; does: string; doesNot: string; who: string; doesRows: [string, string, string?][]; notRows: [string, string, string][] };
+  p4: { title: string; note: string; intro: string; stages: Stage[]; aside: { title: string; tag: string; items: [string, string][] } };
+  p5: { title: string; note: string; does: string; doesNot: string; who: string; doesRows: [string, string, string?][]; notRows: [string, string, string][] };
   d: Record<string, string>;
 };
 
@@ -78,7 +81,7 @@ export const STORY_ORDER = ["ts", "doc", "onto", "lookup", "graph", "vec", "ckpt
 
 export const COPY: Record<Language, Copy> = {
   ko: {
-    lead: "콜드체인 코파일럿은 센서 시계열, 계약 규칙, 규칙 사이의 참조, 문서 원문 검색, 에이전트 대화를 함께 다룹니다. 보통은 이것들을 각각 다른 데이터베이스에 둡니다. 이 페이지는 그렇게 했을 때 무엇이 어려워지는지, RAG만으로는 왜 부족한지, 이 프로젝트가 각 데이터를 어떻게 모델링했는지, 그리고 MongoDB가 맡지 않는 일은 무엇인지 설명합니다.",
+    lead: "콜드체인 코파일럿은 센서 시계열, 계약 규칙, 규칙 사이의 참조, 문서 원문 검색, 에이전트 대화를 함께 다룹니다. 보통은 이것들을 각각 다른 데이터베이스에 둡니다. 이 페이지는 그렇게 했을 때 무엇이 어려워지는지, RAG만으로는 왜 부족한지, 이 프로젝트가 각 데이터를 어떻게 모델링했는지, 규모가 커지면 어떻게 키우는지, 그리고 MongoDB가 맡지 않는 일은 무엇인지 설명합니다.",
     beats: { problem: "문제", model: "모델링", mongo: "MongoDB", result: "그래서" },
     p1: {
       title: "흔한 구성과 이 프로젝트의 구성",
@@ -156,7 +159,7 @@ export const COPY: Record<Language, Copy> = {
           caption: "설정 한 줄" },
       },
     },
-    p4: {
+    p5: {
       title: "MongoDB가 맡는 일과 맡지 않는 일",
       note: "무엇이든 DB에 넣는 것이 답은 아닙니다",
       does: "MongoDB가 맡는 일",
@@ -178,6 +181,37 @@ export const COPY: Record<Language, Copy> = {
         ["크고 깊은 그래프 분석", "그래프 엔진", "수백만 노드의 경로 탐색이나 그래프 알고리즘이 필요해지면 전용 엔진이 맞습니다. 여기 참조는 1~2단계라 $graphLookup으로 충분합니다."],
       ],
     },
+    p4: {
+      title: "규모가 커질 때: 한 클러스터를 키우는 순서",
+      note: "데이터를 옮기지 않고 노드와 샤드를 늘립니다",
+      intro: "이 프로젝트에서 크게 늘어나는 것은 센서 측정값입니다. 온톨로지, 조항, 원문은 작고 거의 읽기만 합니다. 그래서 규모가 커져도 데이터를 다른 DB나 클러스터로 옮기지 않고, 필요한 부분만 이 순서로 늘립니다.",
+      stages: [
+        { name: "레플리카 셋", when: "지금 · 리퍼 5대, 하루 약 7,200건",
+          body: "Primary 1대와 Secondary 2대가 모든 컬렉션을 똑같이 복제합니다. Primary에 장애가 나면 Secondary 하나가 자동으로 Primary가 됩니다.",
+          mongo: ["**자동 장애 조치**: 선출로 새 Primary를 정합니다.", "**majority 쓰기**: 과반 노드에 기록된 뒤에 확인합니다."],
+          keep: "판정과 원문이 **한 쿼리**에서 나옵니다." },
+        { name: "워크로드 분리", when: "대시보드, 플릿 분석, 문서 검색이 늘 때",
+          body: "무거운 집계는 **애널리틱스 노드**에서, 벡터 검색은 **서치 노드**에서 처리합니다. 트랜잭션 노드는 측정값 쓰기와 판정 쿼리만 맡습니다. 온톨로지와 조항은 작고 거의 읽기만 해서 모든 노드의 메모리에 늘 올라가 있으므로, 따로 떼지 않아도 트랜잭션과 자원을 다투지 않습니다.",
+          mongo: ["**애널리틱스 노드**: read preference 태그(`nodeType: ANALYTICS`)로 분석 쿼리를 보냅니다.", "**서치 노드**: 벡터 인덱스와 검색 연산을 mongod 밖 전용 노드로 옮깁니다."],
+          keep: "데이터는 **그대로 하나**이고, 노드마다 하는 일만 다릅니다." },
+        { name: "readings 샤딩", when: "측정값이 샤드 하나를 넘을 때 · 리퍼 1만 대면 하루 약 1,440만 건",
+          body: "크게 늘어나는 `readings`만 리퍼와 시간 기준으로 나눕니다. 온톨로지, 조항, 원문, 배송은 계약이 1,000개여도 수만 건이라 샤딩하지 않고 primary shard에 둡니다. 작은 컬렉션을 쪼개면 조회가 여러 샤드로 흩어져 오히려 느려집니다.",
+          mongo: ["**Time Series 샤딩**: `meta.reeferId` + 시간을 샤드 키로 씁니다.", "**$lookup**: 샤딩된 `readings`에서 샤딩하지 않은 `shipments`로 그대로 조인합니다.", "**Online Archive**: 오래된 측정값은 저렴한 저장소로 내립니다."],
+          keep: "**큰 컬렉션만** 나누고, 판정 쿼리는 바뀌지 않습니다." },
+        { name: "존 샤딩", when: "화주 데이터가 특정 지역에 있어야 할 때 (EU 등)",
+          body: "샤드 키 앞에 지역 필드를 두고, 샤드를 그 지역에 배치합니다. 이때는 크기가 아니라 **위치** 때문에 `clauses`, `knowledge`, `checkpoints`도 지역별로 나눕니다. `ontology`는 화주 데이터가 아니라 정의라서 전역으로 둡니다.",
+          mongo: ["**Global Cluster**: 지역 필드 값마다 데이터를 둘 샤드(존)를 정합니다.", "**지역별 읽기 전용 노드**: 전역 데이터를 가까운 지역에서 읽습니다."],
+          keep: "클러스터는 **여전히 하나**이고, 판정 쿼리는 그 지역 안에서 끝납니다." },
+      ],
+      aside: {
+        title: "로컬리티와 소유권", tag: "함께 챙길 것",
+        items: [
+          ["DB 밖으로 나가는 데이터", "임베딩(Voyage AI)과 LLM 호출에는 문서 조각, 측정값, 조항 원문이 담깁니다. 이 API들의 처리 지역, 백업 스냅샷과 서치 노드의 위치도 같은 지역으로 맞춰야 합니다."],
+          ["클러스터를 나누는 경우", "성능이 아니라 **소유권**이 다를 때입니다. 예를 들어 계약을 법무팀 시스템이 관리하면, 판정에 필요한 조항만 change stream으로 운영 클러스터에 한 방향 복제해 판정은 계속 한 클러스터에서 끝냅니다."],
+          ["어디에 둘지는 법무가 정합니다", "GDPR은 보호 조치를 갖춘 EU 밖 이전을 허용하지만, 나라와 업종에 따라 더 엄격한 법도 있습니다. 이 설계는 요구가 생기면 **지역 필드를 추가**하는 것으로 대응합니다."],
+        ],
+      },
+    },
     d: {
       app: "앱 + AI 에이전트", drivers5: "드라이버 5개 · 쿼리 언어 5개", drivers1: "드라이버 1개 · 쿼리 언어 1개",
       rdb: "관계형 DB", rdbS: "배송·계약·규칙", tsdb: "시계열 DB", tsdbS: "센서 측정값", vdb: "벡터 DB", vdbS: "문서 조각 임베딩",
@@ -192,10 +226,17 @@ export const COPY: Record<Language, Copy> = {
       good: "LLM은 전달만 · 근거를 인용", goodS: "같은 질문엔 같은 판정", ragNote: "벡터 검색은 \"어느 문서에 있는지 모르는 문구\"를 찾을 때만 씁니다 (예: 참치 하역 때 문 열림 허용 시간).",
       above: "기준을 넘은 측정값만 남긴 뒤", run1: "구간 1", run2: "구간 2", gap: "간격", shift: "$shift로 직전 시각을 붙이고, 간격이 벌어지면 새 구간",
       art6: "6조 통보", art6S: "발동 · 출발점", art7: "7조 검수", art7S: "references: [6조]", art8: "8조 보류", art8S: "참조 없음",
+      sc1: "레플리카 셋", sc1w: "지금 · 리퍼 5대", sc1f: "판정과 원문이 한 쿼리",
+      sc2: "워크로드 분리", sc2w: "분석·검색 부하가 늘 때", sc2f: "분석이 쓰기를 막지 않음",
+      sc3: "readings 샤딩", sc3w: "측정값이 샤드 하나를 넘을 때", sc3f: "큰 컬렉션만 나눔",
+      sc4: "존 샤딩", sc4w: "데이터 거주 지역 요구", sc4f: "크기가 아니라 위치 때문에 나눔",
+      rw: "쓰기·판정", copy: "복제", allColls: "모든 노드에 컬렉션 6개", analyticsS: "대시보드·집계", searchNodeS: "벡터 인덱스",
+      sameData: "데이터는 하나, 하는 일만 다름", router: "라우터", rest: "+ 작은 컬렉션", euS: "프랑크푸르트", apacS: "서울",
+      tenant: "화주 데이터", ontoGlobal: "ontology는 전역 (정의)",
     },
   },
   en: {
-    lead: "The cold-chain copilot works with sensor time series, contract rules, references between rules, document search, and agent conversations. Usually each of these goes into a different database. This page explains what gets hard when you do that, why RAG alone is not enough, how this project models each kind of data, and what MongoDB does not do here.",
+    lead: "The cold-chain copilot works with sensor time series, contract rules, references between rules, document search, and agent conversations. Usually each of these goes into a different database. This page explains what gets hard when you do that, why RAG alone is not enough, how this project models each kind of data, how the setup grows with scale, and what MongoDB does not do here.",
     beats: { problem: "Problem", model: "Model", mongo: "MongoDB", result: "Result" },
     p1: {
       title: "The usual setup, and this project's",
@@ -273,7 +314,7 @@ export const COPY: Record<Language, Copy> = {
           caption: "One line of setup" },
       },
     },
-    p4: {
+    p5: {
       title: "What MongoDB does here, and what it does not",
       note: "Putting everything in the database is not the answer",
       does: "MongoDB does",
@@ -295,6 +336,37 @@ export const COPY: Record<Language, Copy> = {
         ["Large, deep graph analytics", "Graph engine", "Path search over millions of nodes or graph algorithms call for a dedicated engine. References here are one or two hops, which $graphLookup handles."],
       ],
     },
+    p4: {
+      title: "As it grows: scaling one cluster, in order",
+      note: "Add nodes and shards instead of moving data",
+      intro: "What grows here is the sensor readings. Ontology, clauses, and contract text stay small and are mostly read. So as the system grows, data does not move to another database or cluster; only the part that needs it grows, in this order.",
+      stages: [
+        { name: "Replica set", when: "now · 5 reefers, about 7,200 readings a day",
+          body: "One primary and two secondaries hold identical copies of every collection. If the primary fails, a secondary becomes primary automatically.",
+          mongo: ["**Automatic failover**: an election picks the new primary.", "**Majority writes**: a write is acknowledged once most nodes have it."],
+          keep: "The verdict and its text come from **one query**." },
+        { name: "Workload isolation", when: "when dashboards, fleet analytics, and document search grow",
+          body: "Heavy aggregations run on **analytics nodes** and vector search on **search nodes**. Operational nodes only take reading writes and verdict queries. Ontology and clauses are small and mostly read, so they stay in every node's memory and do not compete with transactions even without a separate home.",
+          mongo: ["**Analytics nodes**: analytics queries are routed with a read preference tag (`nodeType: ANALYTICS`).", "**Search Nodes**: vector indexes and search run on dedicated nodes outside mongod."],
+          keep: "The data is **still one copy**; only the nodes' jobs differ." },
+        { name: "Shard readings", when: "when readings outgrow one shard · 10,000 reefers is about 14.4M a day",
+          body: "Only `readings`, the collection that grows, is split by reefer and time. Ontology, clauses, contract text, and shipments are tens of thousands of documents even with 1,000 contracts, so they stay unsharded on the primary shard. Splitting small collections spreads each lookup across shards and makes it slower.",
+          mongo: ["**Time series sharding**: `meta.reeferId` + time as the shard key.", "**$lookup**: sharded `readings` still join unsharded `shipments`.", "**Online Archive**: old readings move to cheaper storage."],
+          keep: "**Only the big collection** is split; verdict queries do not change." },
+        { name: "Zone sharding", when: "when shipper data must stay in a region (e.g. the EU)",
+          body: "A region field leads the shard key, and each shard sits in its region. Now `clauses`, `knowledge`, and `checkpoints` are split too, for **location** rather than size. `ontology` holds definitions, not shipper data, so it stays global.",
+          mongo: ["**Global Clusters**: each region value maps to the shard (zone) that holds it.", "**Read-only nodes per region**: global data is read close by."],
+          keep: "It is **still one cluster**, and a verdict query stays inside its region." },
+      ],
+      aside: {
+        title: "Locality and ownership", tag: "also check",
+        items: [
+          ["Data that leaves the database", "Embedding (Voyage AI) and LLM calls carry chunks, readings, and clause text. Where those APIs process data, and where backup snapshots and search nodes live, must match the region too."],
+          ["When to split clusters", "For **ownership**, not performance: for example, when the legal team's system owns contracts. Even then, only the clauses verdicts need are copied one way into the operational cluster with change streams, so verdicts still run in one cluster."],
+          ["Legal decides what lives where", "GDPR allows transfers out of the EU with safeguards, while some countries and industries are stricter. This design meets such a requirement by **adding a region field**."],
+        ],
+      },
+    },
     d: {
       app: "App + AI agent", drivers5: "5 drivers · 5 query languages", drivers1: "1 driver · 1 query language",
       rdb: "Relational DB", rdbS: "shipments · rules", tsdb: "Time series DB", tsdbS: "sensor readings", vdb: "Vector DB", vdbS: "chunk embeddings",
@@ -309,6 +381,13 @@ export const COPY: Record<Language, Copy> = {
       good: "LLM only relays, citing sources", goodS: "same question, same verdict", ragNote: "Vector search is used only to find wording when the document is unknown (e.g. how long the door may stay open while unloading tuna).",
       above: "Keep only the readings above the limit", run1: "run 1", run2: "run 2", gap: "gap", shift: "$shift adds the previous time; a gap starts a new run",
       art6: "Art. 6 notify", art6S: "triggered · start", art7: "Art. 7 inspect", art7S: "references: [Art. 6]", art8: "Art. 8 hold", art8S: "no references",
+      sc1: "Replica set", sc1w: "now · 5 reefers", sc1f: "verdict + text in one query",
+      sc2: "Workload isolation", sc2w: "when analytics and search grow", sc2f: "analytics never block writes",
+      sc3: "Shard readings", sc3w: "when readings outgrow one shard", sc3f: "split only the big collection",
+      sc4: "Zone sharding", sc4w: "when data must stay in a region", sc4f: "split by location, not size",
+      rw: "read/write", copy: "replica", allColls: "every collection, every node", analyticsS: "dashboards", searchNodeS: "vector index",
+      sameData: "same data, different jobs", router: "router", rest: "+ the rest", euS: "Frankfurt", apacS: "Seoul",
+      tenant: "shipper data", ontoGlobal: "ontology stays global",
     },
   },
 };

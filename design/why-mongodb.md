@@ -1,6 +1,6 @@
 # Why MongoDB
 
-**Answers:** what goes wrong when each kind of data gets its own database, why RAG alone cannot make these decisions, how each kind of data is modeled here and what MongoDB provides for it, and what MongoDB does not do.
+**Answers:** what goes wrong when each kind of data gets its own database, why RAG alone cannot make these decisions, how each kind of data is modeled here and what MongoDB provides for it, how the cluster grows with scale, and what MongoDB does not do.
 **Read first:** [README](../README.md). **Next:** [entities.md](./entities.md) has every field; [decisions.md](./decisions.md) has the tradeoffs.
 
 The copilot works with five kinds of data at once: sensor time series, contract rules, references between rules, document text for search, and agent conversations. The demo app's **Why MongoDB** tab tells the same story on screen.
@@ -8,7 +8,8 @@ The copilot works with five kinds of data at once: sensor time series, contract 
 1. [The usual setup, and this project's](#1-the-usual-setup-and-this-projects)
 2. [Why RAG alone is not enough](#2-why-rag-alone-is-not-enough)
 3. [Per kind of data: model and support](#3-per-kind-of-data-model-and-support)
-4. [What MongoDB does here, and what it does not](#4-what-mongodb-does-here-and-what-it-does-not)
+4. [As it grows: scaling one cluster, in order](#4-as-it-grows-scaling-one-cluster-in-order)
+5. [What MongoDB does here, and what it does not](#5-what-mongodb-does-here-and-what-it-does-not)
 
 ---
 
@@ -240,7 +241,40 @@ flowchart RL
 
 ---
 
-## 4. What MongoDB does here, and what it does not
+## 4. As it grows: scaling one cluster, in order
+
+What grows here is the sensor readings: one per reefer per minute, about 7,200 a day for the five demo reefers and about 14.4 million a day for 10,000. Ontology, clauses, and contract text stay small (tens of thousands of documents even with 1,000 contracts) and are mostly read. So growth does not move data to another database or cluster; only the part that needs it grows, in this order.
+
+```mermaid
+flowchart LR
+  s1["1 · Replica set<br/>primary + 2 secondaries<br/>every collection on every node"]
+  s2["2 · Workload isolation<br/>+ analytics nodes<br/>+ search nodes"]
+  s3["3 · Shard readings<br/>readings split by reefer + time<br/>small collections on the primary shard"]
+  s4["4 · Zone sharding<br/>region field leads the shard key<br/>shipper data stays in its region"]
+  s1 --> s2 --> s3 --> s4
+```
+
+| Stage | When | What changes | MongoDB provides | What stays the same |
+|---|---|---|---|---|
+| **1. Replica set** | Now | One primary and two secondaries hold every collection. A secondary takes over if the primary fails. | Automatic failover; majority writes | The verdict and its text come from one query. |
+| **2. Workload isolation** | Dashboards, fleet analytics, and document search grow | Heavy aggregations run on analytics nodes; vector search runs on search nodes. Operational nodes keep reading writes and verdict queries. | Analytics nodes with a read preference tag (`nodeType: ANALYTICS`); Search Nodes running vector indexes outside `mongod` | The data is still one copy; only the nodes' jobs differ. |
+| **3. Shard readings** | `readings` outgrows one shard | Only `readings` is sharded, on `meta.reeferId` + time. Ontology, clauses, knowledge, and shipments stay unsharded on the primary shard. Old readings move to Online Archive. | Time series sharding; `$lookup` from a sharded collection to unsharded ones; Online Archive | Verdict queries do not change. |
+| **4. Zone sharding** | Shipper data must stay in a region (for example, the EU) | A region field leads the shard key and each zone's shard sits in its region. `clauses`, `knowledge`, and `checkpoints` are split too, for location rather than size. `ontology` holds definitions, not shipper data, and stays global. | Global Clusters (zone sharding); read-only nodes per region | Still one cluster; a verdict query stays inside its region. |
+
+Two points shape this order:
+
+- **Ontology and clauses do not need their own home for performance.** They are small and read-mostly, so they stay in every node's memory and do not compete with reading writes. Sharding them by size would spread each lookup and `$graphLookup` across shards and make verdicts slower.
+- **Search nodes already separate the knowledge workload.** The `knowledge` documents stay in `mongod`; the vector index and search work move to dedicated nodes, so a burst of searches does not touch operational nodes.
+
+### Locality and ownership
+
+- **Data that leaves the database.** Embedding (Voyage AI) and LLM calls carry chunks, readings, and clause text. Where those APIs process data, and where backup snapshots and search nodes live, must match the region too.
+- **When to split clusters.** For ownership, not performance: for example, when the legal team's system owns contracts. Even then, only the clauses verdicts need are copied one way into the operational cluster with change streams, so verdicts still run in one cluster.
+- **Legal decides what lives where.** GDPR allows transfers out of the EU with safeguards, while some countries and industries are stricter. This design meets such a requirement by adding a region field.
+
+---
+
+## 5. What MongoDB does here, and what it does not
 
 Putting everything in the database is not the goal. Each job sits where it can be done and checked best.
 
