@@ -38,11 +38,11 @@ flowchart TB
   subgraph atlas["MongoDB Atlas: one cluster, one backup, one access model"]
     shipments["shipments<br/>documents"]
     ontology["ontology<br/>definitions"]
-    clauses["clauses<br/>rules + $graphLookup"]
+    clauses["clauses<br/>rules + copied text + followedBy"]
     readings["readings<br/>Time Series"]
     knowledge["knowledge<br/>text + Vector Search"]
     checkpoints["checkpoints<br/>conversation state"]
-    clauses -- "$lookup by chunkId" --> knowledge
+    knowledge -. "text copied at seed / ingest" .-> clauses
   end
   app --> atlas
   voyage --> knowledge
@@ -53,8 +53,8 @@ What the first setup costs, and what changes here:
 | Concern | With five stores | Here |
 |---|---|---|
 | **Operations** | Five deployments, backups, monitoring setups, upgrades, and incident playbooks. The team has to know five systems. | One cluster to run. |
-| **Synchronization** | A changed clause must be re-synced into the vector and graph stores. If one lags, the verdict uses the new clause while the evidence search returns the old one. | Clauses and their text live in one database; nothing to sync. |
-| **Consistent evidence** | Verdict and evidence come from different systems at different moments, which is hard to explain in an audit. | The verdict and its text come from one query. |
+| **Synchronization** | A changed clause must be re-synced into the vector and graph stores. If one lags, the verdict uses the new clause while the evidence search returns the old one. | Clauses and their text live in one database; the copy of the text on each clause is refreshed in the same ingestion step. |
+| **Consistent evidence** | Verdict and evidence come from different systems at different moments, which is hard to explain in an audit. | The verdict and its text come from one document. |
 | **Cost** | Infrastructure and licences per system; the same clause stored three times; people learn five systems. | Each clause is stored once. |
 | **Security and access** | "Only this shipper's contract" is implemented five times, in five access models. | The search filter and access live in one model. |
 | **Latency** | One question crosses several systems; round trips add up. | A verdict is computed inside one database. |
@@ -82,7 +82,7 @@ flowchart LR
 | **It finds similar text; it does not decide** | Search finds the "notify on excursion" clause but cannot say whether its condition holds now. Comparisons and deadlines left to the LLM can be wrong without anyone noticing. | The engine compares conditions and computes deadlines in code (`rules.py`). |
 | **It never sees the sensor data** | The clause says "15 consecutive minutes"; how long it actually was is not in any document. | Events are computed from `readings` with aggregation. |
 | **The wrong clauses get mixed in** | Another shipper's contract or an old version comes back because it is similar. | Applicable clauses are selected by contract version and cargo class. |
-| **Links between clauses break** | Chunking separates "if Art. 6 applies, inspect before unloading" from Art. 6. If search misses Art. 7, an action goes missing. | `references` is followed with `$graphLookup`. |
+| **Links between clauses break** | Chunking separates "if Art. 6 applies, inspect before unloading" from Art. 6. If search misses Art. 7, an action goes missing. | `references` is a field, and the clauses that follow each clause are stored on it as `followedBy`. |
 | **The same question gets different answers** | A small change in search hits changes the judgment, and the answer cannot be reproduced. | The same data gives the same verdict, and the engine records a trace. |
 | **It cannot say "there is no data"** | With no humidity sensor, search still returns something and the LLM answers plausibly. | Missing data is reported as `unresolved` ("needs confirmation"). |
 
@@ -176,37 +176,42 @@ flowchart LR
 
 ### 3.4 Verdict and source text
 
-**Problem.** "Notify by 06:44" needs the contract text it rests on. Finding that text by search risks returning a similar but different clause.
+**Problem.** "Notify by 06:44" needs the contract text it rests on, on every verdict. Finding that text by search risks returning a similar but different clause, and joining another collection on every verdict weighs down the verdict path.
 
-**Model.** One clause = one text chunk. The clause names its chunk exactly with `chunkId`.
+**Model.** One clause = one text chunk. The clause names its chunk with `chunkId` and keeps a copy of its `source` and `text` (Extended Reference pattern). A contract version is fixed once approved, so the copy rarely changes.
 
-```mermaid
-flowchart LR
-  c["clauses<br/>clauseId: …-art6<br/>chunkId: …-article-6"] -- "$lookup" --> k["knowledge<br/>chunkId: …-article-6<br/>source, text"]
+```js
+{ clauseId: "blueharbor-live-fish-v1-art6",
+  trigger: { … }, action: { type: "notify", … },
+  chunkId: "blueharbor-live-fish-v1-article-6",
+  source: "BlueHarbor … Contract § Article 6",   // copied from knowledge
+  text: "If the internal temperature exceeds …",  // copied from knowledge
+  followedBy: [{ clauseId: "…-art7", depth: 0 }] }  // § 3.5
 ```
 
 **MongoDB provides.**
-- **`$lookup`:** inside the aggregation that selects applicable clauses (`ontology.applicable_clauses`), the text from `knowledge` is joined by key.
-- A sub-pipeline keeps only `source` and `text`.
+- **Document model:** what every verdict reads together is stored in one document, so `ontology.applicable_clauses` is a plain `find` with no join.
+- **Write-time sync:** `scripts/seed.py` fills the copy from the chunks (`catalog.clause_documents`), and `scripts/ingest_docs.py` refreshes it with one `updateMany` per chunk after re-chunking. `chunkId` stays as the link to the original.
 
-**Result.** The verdict and its text come from one query. The evidence is always exactly that clause, and the LLM makes no extra tool call to fetch it.
+**Result.** The verdict and its text come from one document. The evidence is always exactly that clause, the LLM makes no extra tool call to fetch it, and with sharding a verdict never joins across shards.
 
 ### 3.5 Clause references
 
 **Problem.** Clauses reference clauses: when Art. 6 triggers, Art. 7 (inspect before unloading) applies too. From a triggered clause, every clause that follows must be found.
 
-**Model.** A following clause points to the clause it relies on in a `references` array (Art. 7 → Art. 6).
+**Model.** A following clause points to the clause it relies on in a `references` array (Art. 7 → Art. 6). At seed time the arrows are walked in reverse, down to depth 2 (depth 0 is direct), and stored on the clause they start from as `followedBy` (`catalog.followed_by`).
 
 ```mermaid
 flowchart RL
-  a7["Art. 7 inspect<br/>references: [Art. 6]"] --> a6["Art. 6 notify<br/>triggered"]
+  a7["Art. 7 inspect<br/>references: [Art. 6]"] --> a6["Art. 6 notify<br/>followedBy: [Art. 7, depth 0]"]
   a8["Art. 8 hold<br/>no references"]
 ```
 
 **MongoDB provides.**
-- **`$graphLookup`:** follows `references` backwards within `clauses` over several hops; `maxDepth` bounds the walk and `depthField` records the hop (`ontology.dependent_clauses`).
+- **Array field:** reading a triggered clause reads the clauses that follow it too (`ontology.dependent_clauses`), the same way a cargo class stores its `ancestors`.
+- References change only when a contract version is registered, and versions are immutable, so the list is recomputed then and never drifts.
 
-**Result.** References this shallow (one or two hops) are walked where the rules live, without a separate graph database.
+**Result.** A verdict runs no query to follow references, and no separate graph database is needed. If references grow deep or need graph algorithms, only the `follow_references` traverser moves to a graph engine.
 
 ### 3.6 Document search
 
@@ -258,12 +263,12 @@ flowchart LR
 |---|---|---|---|---|
 | **1. Replica set** | Now | One primary and two secondaries hold every collection. A secondary takes over if the primary fails. | Automatic failover; majority writes | The verdict and its text come from one query. |
 | **2. Workload isolation** | Dashboards, fleet analytics, and document search grow | Heavy aggregations run on analytics nodes; vector search runs on search nodes. Operational nodes keep reading writes and verdict queries. | Analytics nodes with a read preference tag (`nodeType: ANALYTICS`); Search Nodes running vector indexes outside `mongod` | The data is still one copy; only the nodes' jobs differ. |
-| **3. Shard readings** | `readings` outgrows one shard | Only `readings` is sharded, on `meta.reeferId` + time. Ontology, clauses, knowledge, and shipments stay unsharded on the primary shard. Old readings move to Online Archive. | Time series sharding; `$lookup` from a sharded collection to unsharded ones; Online Archive | Verdict queries do not change. |
+| **3. Shard readings** | `readings` outgrows one shard | Only `readings` is sharded, on `meta.reeferId` + time. Ontology, clauses, knowledge, and shipments stay unsharded on the primary shard. Old readings move to Online Archive. | Time series sharding; readings carry their shipment and policy in `meta`, so verdicts need no join across shards; Online Archive | Verdict queries do not change. |
 | **4. Zone sharding** | Shipper data must stay in a region (for example, the EU) | A region field leads the shard key and each zone's shard sits in its region. `clauses`, `knowledge`, and `checkpoints` are split too, for location rather than size. `ontology` holds definitions, not shipper data, and stays global. | Global Clusters (zone sharding); read-only nodes per region | Still one cluster; a verdict query stays inside its region. |
 
 Two points shape this order:
 
-- **Ontology and clauses do not need their own home for performance.** They are small and read-mostly, so they stay in every node's memory and do not compete with reading writes. Sharding them by size would spread each lookup and `$graphLookup` across shards and make verdicts slower.
+- **Ontology and clauses do not need their own home for performance.** They are small and read-mostly, so they stay in every node's memory and do not compete with reading writes. Sharding them by size would spread each verdict's clause reads across shards and make verdicts slower.
 - **Search nodes already separate the knowledge workload.** The `knowledge` documents stay in `mongod`; the vector index and search work move to dedicated nodes, so a burst of searches does not touch operational nodes.
 
 ### Locality and ownership
@@ -282,7 +287,7 @@ Putting everything in the database is not the goal. Each job sits where it can b
 |---|---|
 | Store operational data | Shipments, contract clauses, ontology definitions |
 | Sensor time series and incidents | Store readings; aggregate runs and trends |
-| Look up and connect facts | Select applicable clauses, join their text (`$lookup`), follow references (`$graphLookup`) |
+| Look up and connect facts | Select applicable clauses with one `find`; their text and following clauses are stored with them at write time |
 | Create embeddings | Voyage AI (voyage-4) turns chunks and questions into vectors, called as an API rather than inside the database engine |
 | Semantic search | `$vectorSearch` over chunks, with access filters |
 | Agent state | Messages and tool results per conversation |
@@ -293,4 +298,4 @@ Putting everything in the database is not the goal. Each job sits where it can b
 | Decide whether a clause triggers | Application code (`rules.py`) | The database computes the facts (24 minutes); the decision (24 ≥ 15, so it triggers) stays in code that can be tested. |
 | Carry out actions | Business systems | No notices are sent and no work orders opened; the demo is read-only. |
 | Collect sensor data | IoT gateway, streaming | Getting data off the equipment is out of scope; the demo seeds 72 hours. |
-| Large, deep graph analytics | Graph engine | Path search over millions of nodes or graph algorithms call for a dedicated engine. References here are one or two hops. |
+| Large, deep graph analytics | Graph engine | Path search over millions of nodes or graph algorithms call for a dedicated engine. References here are one or two hops and change only with a new contract version, so they are precomputed. |

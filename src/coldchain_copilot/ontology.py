@@ -12,7 +12,8 @@ needs before it looks at any sensor data:
   recommendations (SOP, manual) for any of its cargo classes.
 * Which event and action types do those clauses use?
 * Which clauses depend on a given clause? This is the ``follow_references``
-  traverser for ``rel:references``, implemented with ``$graphLookup``.
+  traverser for ``rel:references``. The answer is computed when clauses are
+  written (``catalog.clause_documents``) and read from the clause here.
 """
 
 from __future__ import annotations
@@ -76,31 +77,14 @@ def applicable_clauses(shipment: Doc) -> list[Doc]:
     Uses the ``(contractId, version)`` and ``appliesTo`` indexes created by the
     seed script, one per branch of the ``$or``.
 
-    Each clause also gets ``source`` (document and article name) and ``text``
-    (the article itself), joined from ``knowledge`` by ``chunkId`` with
-    ``$lookup``. The clause names its chunk exactly, so this is a key join,
-    not a search. Before ``scripts/ingest_docs.py`` has run, the two fields
-    are absent; deciding clauses does not need them.
+    Each clause already holds ``source`` (document and article name),
+    ``text`` (the article itself), and ``followedBy`` (the clauses that build
+    on it), stored when it was written, so this is one query with no join.
     """
     query = applicable_clauses_filter(
         shipment["contractRef"], cargo_classes(shipment["cargoType"])
     )
-    pipeline = [
-        {"$match": query},
-        {"$sort": {"clauseId": 1}},
-        {
-            "$lookup": {
-                "from": db.KNOWLEDGE,
-                "localField": "chunkId",
-                "foreignField": "chunkId",
-                "pipeline": [{"$project": {"_id": 0, "source": 1, "text": 1}}],
-                "as": "chunk",
-            }
-        },
-        {"$set": {"source": {"$first": "$chunk.source"}, "text": {"$first": "$chunk.text"}}},
-        {"$project": {"_id": 0, "chunk": 0}},
-    ]
-    return list(db.collection(db.CLAUSES).aggregate(pipeline))
+    return list(db.collection(db.CLAUSES).find(query, {"_id": 0}).sort("clauseId", 1))
 
 
 def ontology_docs(ids: set[str]) -> dict[str, Doc]:
@@ -113,34 +97,15 @@ def ontology_docs(ids: set[str]) -> dict[str, Doc]:
     return {doc["_id"]: doc for doc in cursor}
 
 
-def dependent_clauses(clause_id: str, max_depth: int = 2) -> list[Doc]:
-    """Returns the clauses that reference ``clause_id``, directly or indirectly.
+def dependent_clauses(clause: Doc) -> list[Doc]:
+    """Returns the clauses that build on ``clause``, directly or indirectly.
 
-    ``references`` points from a dependent clause to the clause it relies on
-    (BlueHarbor Art. 7 references Art. 6). This walks the edge in reverse with
-    ``$graphLookup``: start from the clause id and repeatedly collect clauses
-    whose ``references`` array contains an id already found.
+    Reads ``followedBy``, which ``catalog.followed_by`` computed when the
+    clause was written: ``[{"clauseId", "depth"}]``, depth 0 for direct
+    dependents. No query runs, however many clauses trigger.
 
-    The graph here is shallow (one hop in the seeded data), so ``max_depth``
-    bounds the walk rather than shaping the answer. Each result carries
-    ``depth``: 0 for direct dependents, 1 for their dependents, and so on.
+    Raises:
+        KeyError: The clause has no ``followedBy``; it was written before
+            the field existed. Rerun ``scripts/seed.py``.
     """
-    pipeline = [
-        {"$match": {"clauseId": clause_id}},
-        {
-            "$graphLookup": {
-                "from": db.CLAUSES,
-                "startWith": "$clauseId",
-                "connectFromField": "clauseId",
-                "connectToField": "references",
-                "as": "dependents",
-                "maxDepth": max_depth,
-                "depthField": "depth",
-            }
-        },
-        {"$unwind": "$dependents"},
-        {"$replaceRoot": {"newRoot": "$dependents"}},
-        {"$project": {"_id": 0}},
-        {"$sort": {"depth": 1, "clauseId": 1}},
-    ]
-    return list(db.collection(db.CLAUSES).aggregate(pipeline))
+    return clause["followedBy"]

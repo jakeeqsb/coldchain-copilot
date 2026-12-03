@@ -4,8 +4,9 @@ The ontology never contains logic. An event type names its ``detector``, a
 link type that needs traversal names its ``traverse`` function, and an action
 type names its ``handler``. This module is the single place where those names
 meet code, so swapping an implementation (for example, following
-``rel:references`` in a graph database instead of with ``$graphLookup``)
-means registering a different function under the same name.
+``rel:references`` in a graph database instead of reading the dependents
+stored on each clause) means registering a different function under the
+same name.
 
 ``catalog.py`` checks before seeding that every name the ontology uses is
 registered here.
@@ -30,10 +31,10 @@ DETECTORS: dict[str, Callable[[Doc, datetime, datetime], list[Doc]]] = {
 }
 """Event type ``detector`` names. Signature: ``(scope, start, end) -> events``."""
 
-TRAVERSERS: dict[str, Callable[[str], list[Doc]]] = {
+TRAVERSERS: dict[str, Callable[[Doc], list[Doc]]] = {
     "follow_references": ontology.dependent_clauses,
 }
-"""Link type ``traverse`` names. Signature: ``(clause_id) -> clauses``."""
+"""Link type ``traverse`` names. Signature: ``(clause) -> [{"clauseId", "depth"}]``."""
 
 
 def briefing_item(result: Doc) -> Doc:

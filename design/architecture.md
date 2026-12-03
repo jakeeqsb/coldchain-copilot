@@ -71,10 +71,10 @@ A shipment is measured by readings and carries one cargo class. A clause applies
 |---|---|---|---|
 | Shipment | `shipments` | One trip: reefer, cargo class, contract version, temperature policy, departure and delivery | `engine.load_object`, `get_shipment` |
 | Reading | `readings` (Time Series) | One minute of one reefer: temperature, power, door, humidity; the policy is copied into `meta` | detectors in `detection.py` |
-| Clause | `clauses` | A contract article or SOP section rewritten as a rule: event, conditions, action, party, deadline | `engine` (via `ontology.applicable_clauses`) |
+| Clause | `clauses` | A contract article or SOP section rewritten as a rule: event, conditions, action, party, deadline; carries a copy of its source text and the clauses that follow it (`followedBy`) | `engine` (via `ontology.applicable_clauses`) |
 | EventType | `ontology` | Something detectors find: temperature excursion, door opening, compressor stop, humidity breach, power anomaly | `engine.detect_events` |
 | CargoClass | `ontology` | The cargo hierarchy, `cargo:seafood` down to `cargo:live_fish`, with ancestors stored | clause selection |
-| KnowledgeChunk | `knowledge` | One article or section of a source document, with its embedding | `$lookup` from clauses, `$vectorSearch` |
+| KnowledgeChunk | `knowledge` | One article or section of a source document, with its embedding | seed and ingestion (copied into clauses), `$vectorSearch` |
 
 `Reefer` and `Contract` are also object types in the ontology, so links can name them, but they have no collection: a reefer is a `reeferId`, a contract is a `contractId` and `version`.
 
@@ -110,7 +110,7 @@ flowchart LR
   Engine -- "names to functions" --> Registry
   Registry -- "detector" --> Detection
   Engine -- "conditions, deadlines" --> Rules
-  Engine -- "definitions, clauses + $lookup" --> Store[(ontology, clauses)]
+  Engine -- "definitions, clauses (find)" --> Store[(ontology, clauses)]
   Detection -- "aggregate" --> Readings[(readings)]
 ```
 

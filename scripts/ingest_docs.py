@@ -14,7 +14,9 @@ Steps:
     1. Chunk every document in DOCS_DIR, one chunk per Article or Section.
     2. Embed all chunks in one request with the configured embedder
        (kind="document").
-    3. Replace the contents of ``knowledge``.
+    3. Replace the contents of ``knowledge``, and refresh the ``source`` and
+       ``text`` each clause stores, so an edited document reaches the
+       verdicts without reseeding.
     4. Create the ``knowledge_vector`` index, or update it when it already
        exists (the dimensions follow the model), then wait until it can be
        queried.
@@ -30,6 +32,7 @@ import argparse
 import sys
 import time
 
+from pymongo import UpdateMany
 from pymongo.collection import Collection
 from pymongo.operations import SearchIndexModel
 
@@ -62,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     knowledge = db.collection(db.KNOWLEDGE)
     write_chunks(knowledge, embedded)
     print(f"Wrote {len(embedded)} chunks to {settings.db_name}.{db.KNOWLEDGE}")
+    refreshed = refresh_clause_text(db.collection(db.CLAUSES), chunks)
+    print(f"Refreshed the source text of {refreshed} clauses in {settings.db_name}.{db.CLAUSES}")
 
     ensure_vector_index(knowledge, dimensions)
     wait_until_queryable(knowledge)
@@ -74,6 +79,21 @@ def write_chunks(knowledge: Collection, chunks: list[dict]) -> None:
     knowledge.delete_many({})
     knowledge.insert_many(chunks)
     knowledge.create_index("chunkId", unique=True)
+
+
+def refresh_clause_text(clauses: Collection, chunks: list[dict]) -> int:
+    """Copies each chunk's ``source`` and ``text`` onto the clauses that point at it.
+
+    The same copy ``catalog.clause_documents`` makes at seed time. Clauses
+    not seeded yet are simply not there to update.
+
+    Returns:
+        How many clauses changed.
+    """
+    updates = [
+        UpdateMany({"chunkId": c["chunkId"]}, {"$set": {"source": c["source"], "text": c["text"]}}) for c in chunks
+    ]
+    return clauses.bulk_write(updates).modified_count
 
 
 def ensure_vector_index(knowledge: Collection, dimensions: int) -> None:

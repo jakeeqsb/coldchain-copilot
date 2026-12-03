@@ -420,6 +420,35 @@ Long reference tables are folded with `<details>`. The cargo tree in
 they are a tree and a format, which text shows better. Package
 restructuring (kernel / domain) stays out of scope until the builder.
 
+### Step 7. No joins on the verdict path
+
+Every verdict ran `$lookup` (clause → `knowledge` text) and, per triggered
+clause, `$graphLookup` (clauses that reference it). Both joins read data
+that changes only when a contract version is registered or documents are
+ingested, and with `readings` sharded later they would be the only
+cross-collection work left on the hot path.
+
+- [x] `catalog.clause_documents` copies each chunk's `source` and `text`
+      into its clause (Extended Reference) and adds `followedBy`
+      (`catalog.followed_by`: `references` walked in reverse, depth 0–2,
+      cycle-safe), at seed time.
+- [x] `scripts/ingest_docs.py` refreshes `source` and `text` with one
+      `updateMany` per chunk after re-chunking.
+- [x] `catalog.py` rejects `source`, `text`, or `followedBy` written by
+      hand in `clauses.json`.
+- [x] `ontology.applicable_clauses` is a plain `find`;
+      `ontology.dependent_clauses` reads `followedBy` (no query). The
+      `$graphLookup` function is removed; `follow_references` stays in
+      `registry.TRAVERSERS` as the graph-engine swap point.
+- [x] Engine trace: step 2 reads `ontology` and `clauses` with `find`;
+      step 5 reads no collection.
+- [x] UI copy (Why MongoDB, Architecture, Home) and design documents
+      describe the new model; earlier entries here stay as history.
+
+Result 7 (2026-12-03). The verdict path is `find` on the shipment, `find`
+on clauses, and the readings aggregations. Unit and integration tests pass
+after reseeding.
+
 ### Out of scope
 
 - A `graph_engine` abstraction for `dependent_clauses` (one implementation
@@ -506,3 +535,4 @@ equipment maintenance) should follow it in phase 1.
 | 4 | done | catalog checks |
 | 5 | done | agent and latency (5.1–5.6) |
 | 6 | done | documents |
+| 7 | done | no joins on the verdict path |

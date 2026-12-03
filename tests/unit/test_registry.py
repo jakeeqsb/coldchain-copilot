@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import inspect
 
+import pytest
+
 from coldchain_copilot import registry
 from coldchain_copilot.catalog import Catalog
 
@@ -28,6 +30,15 @@ def test_no_unused_detectors(catalog: Catalog) -> None:
 def test_detectors_share_one_signature() -> None:
     for name, fn in registry.DETECTORS.items():
         assert list(inspect.signature(fn).parameters) == ["scope", "start", "end"], name
+
+
+def test_follow_references_reads_the_dependents_stored_on_the_clause() -> None:
+    follow = registry.TRAVERSERS["follow_references"]
+    clause = {"clauseId": "art6", "followedBy": [{"clauseId": "art7", "depth": 0}]}
+
+    assert follow(clause) == [{"clauseId": "art7", "depth": 0}]
+    with pytest.raises(KeyError):
+        follow({"clauseId": "art6"})  # written before the field existed: reseed, do not guess
 
 
 def test_briefing_item_shape() -> None:

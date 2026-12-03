@@ -35,7 +35,7 @@ Each clause is stored as a rule (trigger conditions, action, deadline, dependenc
 
 ## 4. Keep the graph in MongoDB, for now
 
-Relations are existing fields; `$graphLookup` is used only for clause dependencies (1–2 hops), inside the `follow_references` traverser.
+Relations are existing fields. The verdict path reads them without `$lookup` or `$graphLookup`: what a verdict reads together is stored together when it is written. Clause dependencies (1–2 hops) are computed at seed time and stored on each clause as `followedBy`, which the `follow_references` traverser reads.
 
 - **Why:** The graph is small, shallow, and always starts from a shipment or incident.
 
@@ -43,9 +43,11 @@ Relations are existing fields; `$graphLookup` is used only for clause dependenci
   |---|---|---|
   | Shipment → contract version | 1 hop | Field `shipments.contractRef` |
   | Cargo class → parent classes | Fixed, rarely changes | Precomputed `ancestors`, matched with `$in` |
-  | Clause → clause it depends on | 1–2 hops | `$graphLookup` on `clauses.references` |
+  | Clause → clauses that follow it | 1–2 hops, changes only with a new contract version | Precomputed `followedBy` (reverse of `references`), read with the clause |
+  | Clause → its source text | 1 hop, fixed per contract version | Copied `source` and `text` (Extended Reference), refreshed at ingestion |
 
-- **Where MongoDB stops:** `$graphLookup` follows one connection field recursively within a per-stage memory limit. It has no shortest-path or weighted-path queries, no variable-length pattern matching across several edge types (e.g. Reefer → Compressor model → Part batch → Supplier → other Reefers), no graph algorithms (centrality, community detection), and no RDF/OWL-style reasoning. As depth, fan-out, and edge types grow, each hop becomes another index lookup inside an aggregation stage.
+- **Why not join at read time:** a verdict runs on every incident and, with sharding, would join across shards. The joined data changes only when a contract version is registered or documents are ingested, so the join is done once then. `catalog.py` rejects `source`, `text`, or `followedBy` written by hand in `clauses.json`.
+- **Where MongoDB stops:** precomputing works because the graph is shallow and changes rarely. `$graphLookup`, the read-time alternative, follows one connection field recursively within a per-stage memory limit. MongoDB has no shortest-path or weighted-path queries, no variable-length pattern matching across several edge types (e.g. Reefer → Compressor model → Part batch → Supplier → other Reefers), no graph algorithms (centrality, community detection), and no RDF/OWL-style reasoning. As depth, fan-out, and edge types grow, each hop becomes another index lookup inside an aggregation stage.
 - **Revisit when:** Questions are about the network itself, such as shared part batches across shipments or the most common failure point among depots. Then split the work:
   - MongoDB stays the system of record: sensor history, shipments, documents, embeddings, per-shipment rule evaluation.
   - A graph database holds a projection of relationships (equipment, parts, suppliers, depots) for multi-hop paths and analytics.
@@ -68,7 +70,7 @@ The ontology holds names and connections only. Event types name a `detector`, mu
 
 Sensor facts, shipment context, contract text, and rules live in one database.
 
-- **Document model.** A shipment embeds route, policy, and contract reference (read whole, no joins). Readings copy only the policy fields detection needs (Extended Reference pattern), instead of an effective-dated policy table and a temporal join. Clauses of different shapes share one collection (polymorphic documents). New fields need no migration (flexible schema). The MVP does not add JSON Schema validation: seed data is written by the project itself, and readings are checked at ingestion.
+- **Document model.** A shipment embeds route, policy, and contract reference (read whole, no joins). Readings copy only the policy fields detection needs (Extended Reference pattern), instead of an effective-dated policy table and a temporal join. Clauses copy their source text and precompute the clauses that follow them, so a verdict reads no other collection (§ 4). Clauses of different shapes share one collection (polymorphic documents). New fields need no migration (flexible schema). The MVP does not add JSON Schema validation: seed data is written by the project itself, and readings are checked at ingestion.
 - **Time Series.** Buckets and column compression (delta, delta-of-delta, zstd) reduce storage, index size, and cache use. `meta` is a structured document, queried by subfield. Excursions are detected with `$setWindowFields` and `$shift` on the time series itself. Retention is `expireAfterSeconds`; sharding on `meta` fields is available later.
 - **Vector Search.** `$vectorSearch` filters by the `contractId` and `version` read from the shipment, so no metadata is copied into a separate store.
 - **Accepted limits.** Time Series collections are append-oriented and do not support Change Streams, Database Triggers, or schema validation. Readings are never edited and are validated at ingestion, so these limits do not block the MVP.
@@ -92,7 +94,7 @@ The code grew feature by feature, and the same knowledge ended up in more than o
 | **D3** | UTC everywhere; KST display strings are made only in `tools/gateway.py`. | review |
 | **E1** | Pure logic gets unit tests (no database); functions that touch the database get integration tests. | review |
 | **F1** | External model providers (embeddings, chat model) are chosen by configuration, never by code; provider SDKs are imported only in their provider module (`embeddings.py` for embedding SDKs, `agent.py` for LangChain). | `test_layers.py` |
-| **F2** | MongoDB is the platform, not a pluggable backend: no storage abstraction over aggregation, `$graphLookup`, or `$vectorSearch`. The only swappable data behaviour is graph traversal, through the traverser registry (§ 4). | review |
+| **F2** | MongoDB is the platform, not a pluggable backend: no storage abstraction over queries, aggregation, or `$vectorSearch`. The only swappable data behaviour is graph traversal, through the traverser registry (§ 4). | review |
 | **G1** | The agent is a LangGraph `StateGraph`. What can be computed is a deterministic node; the LLM chooses tools, judges open questions, and writes the answer. | review |
 
 Layer of each module:

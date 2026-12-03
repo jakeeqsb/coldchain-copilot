@@ -19,7 +19,7 @@ flowchart LR
   cargo_specs -- "setup only" --> shipments
   shipments -- "policy copied" --> readings["readings.meta"]
   shipments -- contractRef --> clauses
-  clauses -- chunkId --> knowledge
+  knowledge -- "source, text copied" --> clauses
   ontology -.-|"types, classes, links, function names"| clauses
 ```
 
@@ -124,9 +124,9 @@ Detection compares each reading with its own bounds, without joining `cargo_spec
 | Why one chunk per article | Consequence |
 |---|---|
 | An article is the unit the engine judges and the unit an answer cites | A clause names exactly one chunk (`clauses.chunkId`), and `catalog.chunk_id` builds that id for both seeding and ingestion |
-| The chunk id is a shared key | The engine joins clause text with `$lookup` on `chunkId`: exact, no search needed |
+| The chunk id is a shared key | Seeding copies the chunk's `source` and `text` into its clause by `chunkId`, and ingestion refreshes the copy: exact, no search and no join at verdict time |
 | The documents are short (122 to 423 characters per chunk, 23 chunks) | Each chunk fits one embedding comfortably and reads as a whole |
-| Articles refer to each other ("an excursion under Article 6") | The reference is a link (`clauses.references`, followed with `$graphLookup`), not text repeated by overlapping chunks |
+| Articles refer to each other ("an excursion under Article 6") | The reference is a link (`clauses.references`, stored in reverse as `followedBy`), not text repeated by overlapping chunks |
 
 <details>
 <summary>Where this strategy stops working, and what to do then</summary>
@@ -158,12 +158,18 @@ The structured form of a clause. Detailed format and evaluation rules: [ontology
   action:   { type: "notify", party: "shipper.qa" },
   deadline: { anchor: "eventStart", offsetMinutes: 60 },
   references: [],
-  review: { status: "approved" }
+  review: { status: "approved" },
+  // computed at seed time, never written in clauses.json:
+  source: "BlueHarbor Fisheries Live Fish Transport Contract § Article 6",
+  text: "Article 6: Notification of Temperature Excursion\n\nIf the internal temperature ...",
+  followedBy: [{ clauseId: "blueharbor-live-fish-v1-art7", depth: 0 }]
 }
 ```
 
 **Rules**
 - Every clause points to its source chunk (`chunkId`). A decision can always be traced back to the original sentence.
+- `source` and `text` are copies of that chunk (Extended Reference pattern), so a verdict reads no other collection. `scripts/seed.py` fills them (`catalog.clause_documents`); `scripts/ingest_docs.py` refreshes them after re-chunking.
+- `followedBy` lists the clauses that reference this one, directly (depth 0) or through other clauses (up to depth 2), computed from `references` by `catalog.followed_by`. Contract versions are immutable, so neither copy drifts; `catalog.py` rejects these fields if they are written by hand.
 - Only `review.status: "approved"` clauses are used in assessment.
 - SOP and manual clauses have no `contractId`; they apply through `appliesTo`.
 

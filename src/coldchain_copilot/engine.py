@@ -15,9 +15,10 @@ functions ``registry.py`` maps them to. For one shipment it takes six steps:
    whether the fields each event type requires were collected at all.
 4. Compare each clause's conditions with the detected measures (``rules.py``).
    Each result gets the clause's ``source`` (and its ``text`` when the
-   answer will quote it), joined from ``knowledge`` in step 2.
+   answer will quote it), stored on the clause when it was written.
 5. For each triggered clause, follow ``rel:references`` with the link type's
-   ``traverse`` function to list the clauses that build on it.
+   ``traverse`` function to list the clauses that build on it. They are
+   stored on the clause too, so this step reads nothing.
 6. For each triggered clause, run its action type's ``handler`` to produce a
    briefing item.
 
@@ -74,7 +75,7 @@ def evaluate_shipment(shipment_id: str, now: datetime | None = None) -> Doc:
     event_ids = {c["trigger"]["eventType"] for c in clauses if "eventType" in c["trigger"]}
     action_ids = {f"action:{c['action']['type']}" for c in clauses}
     defs = ontology.ontology_docs(event_ids | action_ids | {REFERENCES})
-    trace.append(trace_step("clauses", [db.ONTOLOGY, db.CLAUSES, db.KNOWLEDGE], ["$lookup"], len(clauses), started))
+    trace.append(trace_step("clauses", [db.ONTOLOGY, db.CLAUSES], ["find"], len(clauses), started))
 
     # 3. Detect events through each event type's detector, with causes attached
     started = time.perf_counter()
@@ -95,11 +96,11 @@ def evaluate_shipment(shipment_id: str, now: datetime | None = None) -> Doc:
     # 5. Follow references from triggered clauses
     started = time.perf_counter()
     traverse = registry.TRAVERSERS[defs[REFERENCES]["traverse"]]
-    for result in results:
+    for result, clause in zip(results, clauses, strict=True):
         if result["status"] == "triggered":
-            result["follows"] = [c["clauseId"] for c in traverse(result["clauseId"])]
+            result["follows"] = [c["clauseId"] for c in traverse(clause)]
     followed = sum(len(r.get("follows", [])) for r in results)
-    trace.append(trace_step("references", [db.CLAUSES], ["$graphLookup"], followed, started))
+    trace.append(trace_step("references", [], [], followed, started))
 
     # 6. Run each triggered clause's action handler
     started = time.perf_counter()
@@ -127,7 +128,7 @@ def trace_step(step: str, collections: list[str], features: list[str], count: in
         step: Step name: ``object``, ``clauses``, ``events``, ``conditions``,
             ``references``, or ``actions``.
         collections: Collections the step reads; empty for steps in code.
-        features: MongoDB features the step uses, e.g. ``["$graphLookup"]``.
+        features: MongoDB features the step uses, e.g. ``["Time Series"]``.
         count: What the step produced: clauses, events, results, ...
         started: ``time.perf_counter()`` when the step began.
 

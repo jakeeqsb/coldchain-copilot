@@ -54,8 +54,9 @@ The facts live in sensor data; the rules live in documents. ColdChain Copilot co
    ① Detect     readings    aggregation      → "RF-02: 24 consecutive min above 4°C"
    ② Scope      shipments   find             → SHP-102 → BlueHarbor contract v1
    ③ Decide     clauses     rule evaluation  → Art. 6 triggered (24 ≥ 15)
-                            $graphLookup     → Art. 7 depends on Art. 6 → triggered
-   ④ Quote      knowledge   $vectorSearch    → source text of each clause
+                            followedBy       → Art. 7 follows Art. 6 → triggered
+   ④ Quote      clauses     stored text      → source text of each clause, copied at seed
+                knowledge   $vectorSearch    → wording when the document is unknown
                  │
    ⑤ Explain    LLM writes Action Required / Needs Confirmation / Suggestion
 ```
@@ -82,8 +83,8 @@ Each kind of data is modeled for the question it has to answer, and a specific M
 | Sensor readings | "Above 4 °C for 15 consecutive minutes" depends on order and continuity | One reading per document; shipment, reefer, and allowed range in `meta`; incidents computed, not stored | Time Series collections; `$setWindowFields` + `$shift` to split runs |
 | Contract rules | Clauses come in different shapes | One clause per document, in its own shape (`trigger`, `action`, `deadline`, `chunkId`) | Flexible schema; multikey indexes |
 | Ontology | Knowledge about types and causes scattered in code | Types, links, events, actions as documents; functions by name only | Definitions next to the data; ancestor arrays with `$in` |
-| Verdict + text | A verdict needs exactly its clause's text | Clause names its chunk by `chunkId` | `$lookup` in the same aggregation |
-| Clause references | "If Art. 6 applies, Art. 7 too" | `references` array | `$graphLookup` |
+| Verdict + text | A verdict needs exactly its clause's text | Clause names its chunk by `chunkId` and keeps a copy of its text (Extended Reference) | One document per clause, no join; the copy is refreshed at ingestion |
+| Clause references | "If Art. 6 applies, Art. 7 too" | `references` array; its reverse precomputed as `followedBy` | Array fields read with the clause, like cargo `ancestors` |
 | Document search | Unknown document; other shippers' contracts must stay out | Chunk = text + embedding + owner metadata | Voyage AI embeddings; `$vectorSearch` with a metadata filter |
 | Conversations | Follow-ups need earlier results | Checkpoint documents per thread | LangGraph `MongoDBSaver` |
 
@@ -135,7 +136,7 @@ The LLM still writes the briefing, and RAG is still used: it finds the source te
 ### What MongoDB contributes to an AI ontology
 
 - **Ontology and data in one place.** Classes, relations, and rules are documents next to `readings` and `shipments`. Evaluating a rule is an aggregation over the same data, with no export to a separate reasoner.
-- **Semantic and structural retrieval in one pipeline.** `$vectorSearch` finds the clause a question means, `$lookup` attaches its rule, and `$graphLookup` follows its dependencies — a GraphRAG-style flow inside one aggregation.
+- **Semantic and structural retrieval in one database.** `$vectorSearch` finds the passage a question means, and each clause document already carries its source text and the clauses that follow it, computed when it was written. The verdict path reads documents without joins, so it stays fast as `readings` is sharded.
 - **Grounded context for the LLM.** Tools return decisions with their basis (fact, condition, source chunk). The LLM explains a result instead of inferring one, and the defined vocabulary keeps its tool calls and generated queries on known names.
 - **Room to grow.** New clause kinds or measures are new fields in polymorphic documents, not schema migrations.
 
@@ -249,8 +250,8 @@ coldchain-copilot/
 ├── src/coldchain_copilot/
 │   ├── config.py · db.py · errors.py
 │   ├── embeddings.py      Embedding providers chosen by EMBEDDING_PROVIDER (the only embedding SDK imports)
-│   ├── catalog.py         Check every name used by clauses and the ontology
-│   ├── ontology.py        Cargo classes, applicable clauses, dependent clauses ($graphLookup)
+│   ├── catalog.py         Check every name used by clauses and the ontology; build clause text and followedBy
+│   ├── ontology.py        Cargo classes, applicable clauses, dependent clauses (precomputed followedBy)
 │   ├── detection.py       Detector functions (MongoDB aggregation on readings)
 │   ├── rules.py           Compare clause conditions with detected measures
 │   ├── registry.py        Ontology function names → functions

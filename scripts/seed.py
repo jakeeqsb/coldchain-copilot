@@ -12,7 +12,8 @@ Collections written (each is dropped and recreated):
     cargo_specs  default temperature policy per cargo class
     shipments    five shipments, policy resolved, departed 72 h before the run
     ontology     object types, classes, link types, event types, action types, parties
-    clauses      contract, SOP, and manual clauses as rules
+    clauses      contract, SOP, and manual clauses as rules, each with its source
+                 text (from DOCS_DIR) and the clauses that follow it
     readings     Time Series, one reading per reefer per minute, policy in meta
 
 Demo situations, timed relative to the run:
@@ -38,11 +39,13 @@ from coldchain_copilot import db
 from coldchain_copilot.catalog import (
     Catalog,
     CatalogError,
+    clause_documents,
     doc_chunk_ids,
     load_catalog,
     validate_catalog,
 )
 from coldchain_copilot.config import ConfigError, get_settings
+from coldchain_copilot.ingest import chunk_documents
 
 Doc = dict[str, Any]
 
@@ -259,9 +262,13 @@ def scenario_facts(shipment: Doc, readings: list[Doc], now: datetime) -> dict[st
 
 
 def write(
-    database: Database, catalog: Catalog, shipments: list[Doc], readings: dict[str, list[Doc]]
+    database: Database, catalog: Catalog, clauses: list[Doc], shipments: list[Doc], readings: dict[str, list[Doc]]
 ) -> None:
-    """Drops and recreates the seeded collections and their indexes."""
+    """Drops and recreates the seeded collections and their indexes.
+
+    ``clauses`` are the documents from ``catalog.clause_documents``, not the
+    raw catalog clauses.
+    """
     for name in (db.CARGO_SPECS, db.SHIPMENTS, db.ONTOLOGY, db.CLAUSES, db.READINGS):
         database.drop_collection(name)
 
@@ -274,8 +281,9 @@ def write(
     database[db.ONTOLOGY].insert_many([dict(d) for d in catalog.ontology])
     database[db.ONTOLOGY].create_index("kind")
 
-    database[db.CLAUSES].insert_many([dict(c) for c in catalog.clauses])
+    database[db.CLAUSES].insert_many(clauses)
     database[db.CLAUSES].create_index("clauseId", unique=True)
+    database[db.CLAUSES].create_index("chunkId")
     database[db.CLAUSES].create_index([("contractId", 1), ("version", 1)])
     database[db.CLAUSES].create_index("appliesTo")
 
@@ -324,6 +332,10 @@ def main(argv: list[str] | None = None) -> int:
         f"Catalog OK: {len(catalog.ontology)} ontology docs, "
         f"{len(catalog.clauses)} clauses, {len(catalog.shipments)} shipments"
     )
+    clauses = clause_documents(catalog.clauses, chunk_documents(settings.docs_dir))
+    for clause in clauses:
+        if clause["followedBy"]:
+            print(f"  {clause['clauseId']} is followed by {[f['clauseId'] for f in clause['followedBy']]}")
 
     now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
     shipments = resolve_shipments(catalog, now)
@@ -347,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     database = db.get_db()
-    write(database, catalog, shipments, readings)
+    write(database, catalog, clauses, shipments, readings)
     total = sum(len(series) for series in readings.values())
     print(f"Wrote {total:,} readings to {database.name}.{db.READINGS} (Time Series)")
     print_bucket_stats(database)

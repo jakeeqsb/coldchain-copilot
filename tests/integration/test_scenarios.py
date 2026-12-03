@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from coldchain_copilot import db, engine, registry
+from coldchain_copilot import engine, registry
 from coldchain_copilot.errors import ToolError
 from coldchain_copilot.tools import sensor
 
@@ -72,7 +72,7 @@ def test_shp102_art6_deadline_and_follow_up(mongo_db) -> None:
     art6 = next(r for r in report["results"] if r["clauseId"] == "blueharbor-live-fish-v1-art6")
 
     assert art6["deadline"] == art6["event"]["start"] + timedelta(minutes=60)
-    assert art6["follows"] == ["blueharbor-live-fish-v1-art7"]  # via follow_references ($graphLookup)
+    assert art6["follows"] == ["blueharbor-live-fish-v1-art7"]  # via follow_references (followedBy)
     assert {"measure": "consecutiveMinutes", "op": "gte", "required": 15, "actual": 24, "met": True} in art6["basis"]
 
 
@@ -138,8 +138,6 @@ def test_evaluation_runs_each_detector_once(mongo_db, monkeypatch) -> None:
 
 
 def test_triggered_clause_carries_its_source_text(mongo_db) -> None:
-    if db.collection(db.KNOWLEDGE).estimated_document_count() == 0:
-        pytest.skip("knowledge is empty: run scripts/ingest_docs.py")
     by_clause = {r["clauseId"]: r for r in engine.evaluate_shipment("SHP-102")["results"]}
 
     art6, art8 = by_clause["blueharbor-live-fish-v1-art6"], by_clause["blueharbor-live-fish-v1-art8"]
