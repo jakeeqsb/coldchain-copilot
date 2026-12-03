@@ -67,6 +67,72 @@ export function OurArchitecture({ d }: { d: D }) {
   );
 }
 
+/** Four stages of growing the same cluster, left to right. */
+export function Scaling({ d }: { d: D }) {
+  const col = (i: number) => 10 + i * 248;
+  const node = (x: number, y: number, w: number, title: string, sub: string, cls = "d-db") => (
+    <g key={`${x},${y}`}>
+      <rect className={cls} x={x} y={y} width={w} height={38} rx="5" />
+      <text className="d-t" x={x + w / 2} y={y + 16} textAnchor="middle">{title}</text>
+      <text className="d-s" x={x + w / 2} y={y + 30} textAnchor="middle">{sub}</text>
+    </g>
+  );
+  const replicas = (x: number, y: number, sub: string) => (
+    <>
+      <path className="d-wire" d={`M${x + 76},${y + 19} L${x + 82},${y + 19} M${x + 150},${y + 19} L${x + 156},${y + 19}`} />
+      {node(x + 8, y, 68, "Primary", sub, "d-coll")}
+      {node(x + 82, y, 68, "Secondary", d.copy)}
+      {node(x + 156, y, 68, "Secondary", d.copy)}
+    </>
+  );
+  const shards = (x: number, a: [string, string, string, string], b: [string, string, string, string]) => (
+    <>
+      {node(x + 66, 56, 100, "mongos", d.router, "d-app")}
+      <path className="d-wire" d={`M${x + 116},94 L${x + 60},112 M${x + 116},94 L${x + 172},112`} />
+      {[a, b].map(([title, sub, hot, note], k) => (
+        <g key={title}>
+          <rect className="d-db" x={x + 8 + k * 112} y="112" width="104" height="88" rx="6" />
+          <text className="d-t" x={x + 60 + k * 112} y="130" textAnchor="middle">{title}</text>
+          <text className="d-s" x={x + 60 + k * 112} y="145" textAnchor="middle">{sub}</text>
+          <text className="d-one" x={x + 60 + k * 112} y="168" textAnchor="middle">{hot}</text>
+          <text className="d-s" x={x + 60 + k * 112} y="186" textAnchor="middle">{note}</text>
+        </g>
+      ))}
+    </>
+  );
+  const stages: [string, string, string][] = [[d.sc1, d.sc1w, d.sc1f], [d.sc2, d.sc2w, d.sc2f], [d.sc3, d.sc3w, d.sc3f], [d.sc4, d.sc4w, d.sc4f]];
+  return (
+    <svg className="diagram" viewBox="0 0 1000 276" role="img" aria-label={stages.map(([name]) => name).join(" → ")}>
+      {stages.map(([name, when, foot], i) => (
+        <g key={name}>
+          <text className="d-h" x={col(i)} y="18">{`${i + 1} · ${name}`}</text>
+          <text className="d-s" x={col(i)} y="34">{when}</text>
+          <rect className="d-mongo" x={col(i)} y="44" width="232" height="196" rx="8" />
+          <text className="d-one" x={col(i) + 116} y="264" textAnchor="middle">{foot}</text>
+          {i < 3 && <polygon points={`${col(i) + 236},137 ${col(i) + 236},147 ${col(i) + 244},142`} className="d-arrow" />}
+        </g>
+      ))}
+
+      {replicas(col(0), 76, d.rw)}
+      <text className="d-t" x={col(0) + 116} y="152" textAnchor="middle">{d.allColls}</text>
+      <text className="d-s" x={col(0) + 116} y="172" textAnchor="middle">readings · shipments</text>
+      <text className="d-s" x={col(0) + 116} y="188" textAnchor="middle">ontology · clauses</text>
+      <text className="d-s" x={col(0) + 116} y="204" textAnchor="middle">knowledge · checkpoints</text>
+
+      {replicas(col(1), 58, d.rw)}
+      <path className="d-wire d-green" d={`M${col(1) + 116},96 L${col(1) + 60},132 M${col(1) + 116},96 L${col(1) + 172},132`} strokeDasharray="4 3" />
+      {node(col(1) + 8, 132, 104, "Analytics", d.analyticsS, "d-coll")}
+      {node(col(1) + 120, 132, 104, "Search", d.searchNodeS, "d-coll")}
+      <text className="d-s" x={col(1) + 116} y="204" textAnchor="middle">{d.sameData}</text>
+
+      {shards(col(2), ["Shard A", "primary shard", "readings ①", d.rest], ["Shard B", "", "readings ②", ""])}
+
+      {shards(col(3), ["EU", d.euS, "region: EU", d.tenant], ["APAC", d.apacS, "region: APAC", d.tenant])}
+      <text className="d-s" x={col(3) + 116} y="222" textAnchor="middle">{d.ontoGlobal}</text>
+    </svg>
+  );
+}
+
 /** Two rows: RAG alone against this project. */
 export function RagCompare({ d }: { d: D }) {
   const row = (y: number, boxes: [string, string, string][]) => {

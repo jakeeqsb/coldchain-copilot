@@ -332,6 +332,9 @@ main { padding-block: 12px 24px; padding-left: max(16px, env(safe-area-inset-lef
 .arch2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 900px) { .arch2 { grid-template-columns: 1fr; } }
 .why .diagram, .why .mini { width: 100%; height: auto; display: block; font-family: var(--f-mono); }
+.why .diagram { max-width: 1080px; margin-inline: auto; }
+.why .mini { max-width: 560px; }
+.arch2 .diagram { max-width: 560px; margin: 8px auto 0; }
 .d-box, .d-db { fill: var(--raise); stroke: var(--edge); stroke-width: 1.3; }
 .d-app { fill: var(--next); stroke: var(--edge); stroke-width: 1.5; }
 .d-mongo { fill: var(--accent-soft); stroke: var(--edge); stroke-width: 1.6; }
@@ -388,6 +391,21 @@ pre.doc mark { background: var(--unres-soft); color: inherit; border-radius: 2px
 .rows .row b { font-weight: 600; }
 .rows .row span { color: var(--muted); }
 .rows .row em { font-style: normal; color: var(--ink); background: var(--quiet-soft); border-radius: 3px; padding: 0 5px; font-size: 11.5px; }
+.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .stages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .stages { grid-template-columns: 1fr; } }
+.stage { background: var(--raise); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.stage h4 { margin: 0; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.stage h4 span { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-size: 10.5px; flex: none; }
+.stage .when { color: var(--accent); font-size: 11px; }
+.stage p { margin: 0; font-size: 12px; }
+.stage ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--muted); }
+.stage .here { margin-top: auto; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; }
+.stage .here b { color: var(--accent); font-weight: 600; }
+.aside3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 10px; }
+@media (max-width: 900px) { .aside3 { grid-template-columns: 1fr; } }
+.aside3 h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 700; }
+.aside3 p { margin: 0; font-size: 12px; color: var(--muted); }
 
 [hidden] { display: none !important; }
 
