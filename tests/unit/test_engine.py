@@ -122,8 +122,8 @@ def test_sources_are_none_before_the_documents_are_ingested() -> None:
 
 
 def test_trace_step_records_what_a_step_read_and_how_long_it_took() -> None:
-    step = engine.trace_step("references", ["clauses"], ["$graphLookup"], 1, time.perf_counter())
+    step = engine.trace_step("clauses", ["ontology", "clauses"], ["find"], 9, time.perf_counter())
 
     assert {k: v for k, v in step.items() if k != "ms"} == {
-        "step": "references", "collections": ["clauses"], "features": ["$graphLookup"], "count": 1}
+        "step": "clauses", "collections": ["ontology", "clauses"], "features": ["find"], "count": 9}
     assert step["ms"] >= 0

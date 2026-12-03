@@ -21,7 +21,7 @@ const LINKS: [string, string, string][] = [
   ["Clause", "EventType", "triggeredBy"],
   ["EventType", "Reading", "on"],
   ["Clause", "CargoClass", "appliesTo"],
-  ["Clause", "Knowledge", "$lookup"],
+  ["Clause", "Knowledge", "chunkId"],
 ];
 
 const at = (id: string) => LEAVES.find((l) => l.id === id)!;

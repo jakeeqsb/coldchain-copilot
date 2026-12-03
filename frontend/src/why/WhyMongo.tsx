@@ -2,11 +2,11 @@
 // modeling story per kind of data, how the cluster grows with scale, and
 // what MongoDB does and does not do.
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { Language } from "../i18n";
 import { COPY, DOCS, STORY_ORDER } from "./content";
-import { CommonArchitecture, LookupLink, OurArchitecture, RagCompare, RefGraph, Runs, Scaling } from "./diagrams";
+import { Buckets, ClauseCopy, ClauseShapes, CommonArchitecture, FilteredSearch, OntologyFlow, OurArchitecture, RagCompare, RefGraph, Runs, Scaling } from "./diagrams";
 
 /** Renders **bold** and `code` in a line of copy. */
 function Inline({ text }: { text: string }) {
@@ -47,9 +47,39 @@ function Doc({ text, small }: { text: string; small?: boolean }) {
 function Visual({ id, d }: { id: string; d: Record<string, string> }) {
   const doc = DOCS[id];
   if (id === "doc") return <div className="docs3">{(doc as string[]).map((t) => <Doc key={t} text={t} small />)}</div>;
-  if (id === "lookup") return <LookupLink />;
   if (id === "graph") return <RefGraph d={d} />;
   return <Doc text={doc as string} />;
+}
+
+type D = Record<string, string>;
+type StoryCopy = (typeof COPY)[Language]["p3"]["stories"][(typeof STORY_ORDER)[number]];
+
+/** Stories drawn as a picture first, with the stored documents one tab away. */
+const PICTURES: Partial<Record<string, (props: { d: D }) => ReactNode>> = {
+  ts: Buckets, doc: ClauseShapes, onto: OntologyFlow, text: ClauseCopy, vec: FilteredSearch,
+};
+
+function StoryModel({ id, s, d }: { id: string; s: StoryCopy; d: D }) {
+  const Picture = PICTURES[id];
+  const [view, setView] = useState<"pic" | "json">("pic");
+  const pic = Picture && view === "pic";
+  return (
+    <div className="model">
+      <div className="model-h">
+        <span className="cap">{pic ? s.picCaption ?? s.caption : s.caption}</span>
+        {Picture && (
+          <div className="vtabs" role="tablist">
+            {(["pic", "json"] as const).map((v) => (
+              <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}>{v === "pic" ? d.tabPic : d.tabJson}</button>
+            ))}
+          </div>
+        )}
+      </div>
+      {pic ? <Picture d={d} /> : <Visual id={id} d={d} />}
+      {id === "ts" && <><span className="cap">{s.caption2}</span><Runs d={d} /></>}
+      {id !== "ts" && s.caption2 && <span className="cap">{s.caption2}</span>}
+    </div>
+  );
 }
 
 export default function WhyMongo({ language }: { language: Language }) {
@@ -99,12 +129,7 @@ export default function WhyMongo({ language }: { language: Language }) {
                   <div className="beat"><span className="k r">{c.beats.result}</span><p><Inline text={s.result} /></p></div>
                 </div>
               </div>
-              <div className="model">
-                <span className="cap">{s.caption}</span>
-                <Visual id={id} d={c.d} />
-                {id === "ts" && <><span className="cap">{s.caption2}</span><Runs d={c.d} /></>}
-                {id !== "ts" && s.caption2 && <span className="cap">{s.caption2}</span>}
-              </div>
+              <StoryModel id={id} s={s} d={c.d} />
             </article>
           );
         })}

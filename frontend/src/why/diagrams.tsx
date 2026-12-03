@@ -176,30 +176,214 @@ export function Runs({ d }: { d: D }) {
   );
 }
 
-/** A clause's chunkId pointing at its knowledge chunk. */
-export function LookupLink() {
+/** Minute readings with the same meta share one bucket, stored column by column. */
+export function Buckets({ d }: { d: D }) {
+  const readings = ["05:44 · 4.2°C", "05:45 · 4.6°C", "05:46 · 5.1°C"];
+  const columns = [[d.tsColTs, "05:44 +1m +1m …"], [d.tsColTemp, "4.2 4.6 5.1 …"], [d.tsColDoor, "F F F …"]];
   return (
-    <svg className="mini" viewBox="0 0 520 150" role="img" aria-label="clauses.chunkId → knowledge.chunkId ($lookup)">
-      <rect className="d-db" x="10" y="20" width="220" height="110" rx="8" />
-      <text className="d-t" x="22" y="40">clauses</text>
-      <text className="d-s" x="22" y="62">clauseId: "…-art6"</text>
-      <text className="d-s" x="22" y="80">trigger · action · deadline</text>
-      <rect className="d-key" x="18" y="92" width="200" height="22" rx="4" />
-      <text className="d-t" x="26" y="107">chunkId: "…-article-6"</text>
-      <rect className="d-db" x="290" y="20" width="220" height="110" rx="8" />
-      <text className="d-t" x="302" y="40">knowledge</text>
-      <rect className="d-key" x="298" y="48" width="200" height="22" rx="4" />
-      <text className="d-t" x="306" y="63">chunkId: "…-article-6"</text>
-      <text className="d-s" x="302" y="88">source: "BlueHarbor § Art. 6"</text>
-      <text className="d-s" x="302" y="106">text: "If the internal …"</text>
-      <path className="d-wire d-green" d="M218,103 C260,103 255,59 296,59" strokeWidth="1.8" />
-      <polygon points="296,59 288,55 288,63" className="d-arrow" />
-      <text className="d-one" x="257" y="142" textAnchor="middle">$lookup</text>
+    <svg className="mini" viewBox="0 0 520 190" role="img" aria-label={`${d.tsIn} → ${d.tsGroup} → ${d.tsCol}`}>
+      <text className="d-one" x="6" y="19">{d.tsIn}</text>
+      {readings.map((r, i) => (
+        <g key={r}>
+          <rect className="d-db" x="6" y={30 + i * 32} width="130" height="26" rx="4" />
+          <text className="d-m" x="71" y={47 + i * 32} textAnchor="middle">{r}</text>
+          <path className="d-wire d-green" d={`M136,${43 + i * 32} C150,${43 + i * 32} 150,105 162,105`} />
+        </g>
+      ))}
+      <text className="d-t" x="71" y="140" textAnchor="middle">⋮</text>
+      <polygon points="168,105 160,101 160,109" className="d-arrow" />
+
+      <text className="d-one" x="168" y="19">{d.tsGroup}</text>
+      <rect className="d-coll" x="168" y="30" width="170" height="150" rx="8" />
+      <text className="d-h" x="253" y="52" textAnchor="middle">{d.tsBucket}</text>
+      <rect className="d-key" x="180" y="62" width="146" height="56" rx="4" />
+      <text className="d-t" x="253" y="80" textAnchor="middle">meta</text>
+      <text className="d-s" x="253" y="96" textAnchor="middle">SHP-102 · RF-02</text>
+      <text className="d-s" x="253" y="110" textAnchor="middle">{d.tsMeta2}</text>
+      <text className="d-m" x="253" y="142" textAnchor="middle">{d.tsCount}</text>
+      <text className="d-s" x="253" y="160" textAnchor="middle">{d.tsOnce}</text>
+
+      <path className="d-wire d-green" d="M338,105 L352,105" strokeWidth="1.6" />
+      <polygon points="360,105 352,101 352,109" className="d-arrow" />
+      <text className="d-one" x="360" y="19">{d.tsCol}</text>
+      {columns.map(([label, values], i) => (
+        <g key={label}>
+          <rect className="d-db" x="360" y={40 + i * 34} width="154" height="28" rx="4" />
+          <text className="d-t" x="370" y={58 + i * 34}>{label}</text>
+          <text className="d-s" x="410" y={58 + i * 34}>{values}</text>
+        </g>
+      ))}
+      <text className="d-one" x="437" y="160" textAnchor="middle">{d.tsColNote}</text>
     </svg>
   );
 }
 
-/** Art. 7 references Art. 6; Art. 8 references nothing. */
+/** Three clauses of different shapes in one collection, all judged by one find and one compare function. */
+export function ClauseShapes({ d }: { d: D }) {
+  const cards = [
+    { x: 10, title: d.dcA, chips: [d.dcA1, d.dcA2, d.dcA3, d.dcA4], key: 1 },
+    { x: 180, title: d.dcB, chips: [d.dcB1, d.dcB2, d.dcB3], key: 0 },
+    { x: 350, title: d.dcC, chips: [d.dcC1, d.dcC2, d.dcC3], key: 0 },
+  ];
+  return (
+    <svg className="mini" viewBox="0 0 520 214" role="img" aria-label={`${d.dcColl}: ${d.dcA}, ${d.dcB}, ${d.dcC}`}>
+      <rect className="d-zone" x="4" y="4" width="512" height="162" rx="8" />
+      <text className="d-one" x="14" y="19">{d.dcColl}</text>
+      {cards.map((c) => (
+        <g key={c.title}>
+          <rect className="d-coll" x={c.x} y="28" width="160" height={34 + c.chips.length * 24} rx="6" />
+          <text className="d-t" x={c.x + 80} y="47" textAnchor="middle">{c.title}</text>
+          {c.chips.map((chip, i) => (
+            <g key={chip}>
+              <rect className={i === c.key ? "d-key" : "d-db"} x={c.x + 8} y={56 + i * 24} width="144" height="20" rx="4" />
+              <text className="d-s" x={c.x + 80} y={70 + i * 24} textAnchor="middle">{chip}</text>
+            </g>
+          ))}
+        </g>
+      ))}
+      <path className="d-wire d-green" d="M260,166 L260,176" strokeWidth="1.6" />
+      <polygon points="260,182 256,174 264,174" className="d-arrow" />
+      <rect className="d-app" x="110" y="182" width="300" height="26" rx="13" />
+      <text className="d-m" x="260" y="199" textAnchor="middle">{d.dcEngine}</text>
+    </svg>
+  );
+}
+
+/** A question becomes a vector; the filter drops other shippers' chunks before the nearest ones are found. */
+export function FilteredSearch({ d }: { d: D }) {
+  const kept = [d.vK1, d.vK2, d.vK3];
+  const dropped = [d.vX1, d.vX2, d.vX3];
+  return (
+    <svg className="mini" viewBox="0 0 520 214" role="img" aria-label={`${d.vQ1} ${d.vQ2} → ${d.vZone} → ${d.vRes}`}>
+      <rect className="d-q" x="6" y="30" width="150" height="52" rx="12" />
+      <text className="d-m" x="81" y="52" textAnchor="middle">{d.vQ1}</text>
+      <text className="d-m" x="81" y="68" textAnchor="middle">{d.vQ2}</text>
+      <path className="d-wire d-green" d="M81,82 L81,96" strokeWidth="1.6" />
+      <polygon points="81,103 77,95 85,95" className="d-arrow" />
+      <rect className="d-db" x="6" y="104" width="150" height="44" rx="6" />
+      <text className="d-t" x="81" y="122" textAnchor="middle">Voyage AI</text>
+      <text className="d-s" x="81" y="138" textAnchor="middle">{d.vEmbS}</text>
+      <path className="d-wire d-green" d="M156,126 L170,126" strokeWidth="1.6" />
+      <polygon points="177,126 169,122 169,130" className="d-arrow" />
+
+      <rect className="d-zone" x="176" y="4" width="190" height="206" rx="8" />
+      <text className="d-one" x="271" y="19" textAnchor="middle">{d.vZone}</text>
+      <rect className="d-key" x="186" y="28" width="170" height="26" rx="4" />
+      <text className="d-s" x="271" y="45" textAnchor="middle">{d.vFilter}</text>
+      {kept.map((k, i) => (
+        <g key={k}>
+          <rect className="d-coll" x="186" y={64 + i * 22} width="170" height="18" rx="4" />
+          <text className="d-s" x="194" y={77 + i * 22}>{k}</text>
+        </g>
+      ))}
+      {dropped.map((k, i) => (
+        <g key={k}>
+          <rect className="d-db d-quiet" x="186" y={134 + i * 22} width="170" height="18" rx="4" />
+          <text className="d-s d-red" x="194" y={147 + i * 22}>{k}</text>
+        </g>
+      ))}
+
+      <path className="d-wire d-green" d="M366,100 L380,100" strokeWidth="1.6" />
+      <polygon points="387,100 379,96 379,104" className="d-arrow" />
+      <rect className="d-db" x="387" y="40" width="128" height="120" rx="8" />
+      <text className="d-t" x="451" y="60" textAnchor="middle">{d.vRes}</text>
+      <text className="d-t" x="451" y="86" textAnchor="middle">{d.vR1}</text>
+      <text className="d-s" x="451" y="101" textAnchor="middle">{d.vR1s}</text>
+      <text className="d-t" x="451" y="126" textAnchor="middle">{d.vR2}</text>
+      <text className="d-s" x="451" y="141" textAnchor="middle">{d.vR2s}</text>
+      <text className="d-one" x="451" y="182" textAnchor="middle">{d.vNote}</text>
+    </svg>
+  );
+}
+
+/** The contract text is copied into the clause once, when written; every verdict reads only that clause. */
+export function ClauseCopy({ d }: { d: D }) {
+  return (
+    <svg className="mini" viewBox="0 0 520 226" role="img" aria-label={`${d.ctWrite}: ${d.ctDoc} → ${d.ctClause}. ${d.ctRead}: ${d.ctVerdict} → ${d.ctClause}`}>
+      <rect className="d-zone" x="2" y="2" width="266" height="220" rx="8" />
+      <rect className="d-zone" x="268" y="2" width="250" height="220" rx="8" />
+      <text className="d-one" x="12" y="19">{d.ctWrite}</text>
+      <text className="d-one" x="508" y="19" textAnchor="end">{d.ctRead}</text>
+
+      <rect className="d-db" x="10" y="52" width="140" height="112" rx="6" />
+      <text className="d-t" x="80" y="72" textAnchor="middle">{d.ctDoc}</text>
+      {[d.ctDoc1, d.ctDoc2, d.ctDoc3, d.ctDoc4].map((line, i) => (
+        <text key={i} className="d-s" x="20" y={94 + i * 16}>{line}</text>
+      ))}
+      <path className="d-wire d-green" d="M150,108 L180,108" strokeWidth="1.8" />
+      <polygon points="187,108 179,104 179,112" className="d-arrow" />
+      <text className="d-one" x="168" y="100" textAnchor="middle">{d.ctCopy}</text>
+
+      <rect className="d-coll" x="187" y="32" width="164" height="156" rx="8" />
+      <text className="d-h" x="269" y="54" textAnchor="middle">{d.ctClause}</text>
+      <rect className="d-db" x="197" y="64" width="144" height="26" rx="4" />
+      <text className="d-m" x="269" y="81" textAnchor="middle">{d.ctIf}</text>
+      <rect className="d-db" x="197" y="96" width="144" height="26" rx="4" />
+      <text className="d-m" x="269" y="113" textAnchor="middle">{d.ctThen}</text>
+      <rect className="d-key" x="197" y="128" width="144" height="50" rx="4" />
+      <text className="d-t" x="269" y="148" textAnchor="middle">{d.ctText}</text>
+      <text className="d-s" x="269" y="166" textAnchor="middle">{d.ctSnip}</text>
+
+      <rect className="d-hot" x="392" y="52" width="120" height="50" rx="8" />
+      <text className="d-h" x="452" y="73" textAnchor="middle">{d.ctVerdict}</text>
+      <text className="d-s" x="452" y="90" textAnchor="middle">{d.ctVerdictS}</text>
+      <path className="d-wire d-green" d="M392,77 L358,77" strokeWidth="1.8" />
+      <polygon points="351,77 359,73 359,81" className="d-arrow" />
+      <text className="d-one" x="372" y="69" textAnchor="middle">{d.ctReadArrow}</text>
+
+      <path className="d-wire d-green" d="M452,102 L452,124" strokeWidth="1.8" />
+      <polygon points="452,131 448,123 456,123" className="d-arrow" />
+      <rect className="d-db" x="392" y="131" width="120" height="66" rx="8" />
+      <text className="d-t" x="452" y="151" textAnchor="middle">{d.ctOut1}</text>
+      <text className="d-m" x="452" y="168" textAnchor="middle">{d.ctOut2}</text>
+      <text className="d-one" x="452" y="186" textAnchor="middle">{d.ctOut3}</text>
+    </svg>
+  );
+}
+
+/** The engine asks the ontology where a shipment lives and how to detect an excursion, then reads the data as told. */
+export function OntologyFlow({ d }: { d: D }) {
+  const rows = [
+    { y: 28, q: [d.onQ1a, d.onQ1b], title: d.onShip, lines: [d.onShip1, d.onShip2, d.onShip3], data: "shipments", op: d.onRead1 },
+    { y: 124, q: [d.onQ2a, d.onQ2b], title: d.onEv, lines: [d.onEv1, d.onEv2], data: "readings", op: d.onRead2 },
+  ];
+  return (
+    <svg className="mini" viewBox="0 0 520 214" role="img" aria-label={`${d.engine} → ontology → shipments, readings`}>
+      <rect className="d-app" x="6" y="80" width="84" height="60" rx="8" />
+      <text className="d-h" x="48" y="106" textAnchor="middle">{d.engine}</text>
+      <text className="d-s" x="48" y="123" textAnchor="middle">{d.onEngineS}</text>
+
+      <rect className="d-zone" x="228" y="4" width="166" height="206" rx="8" />
+      <text className="d-one" x="311" y="19" textAnchor="middle">ontology</text>
+
+      {rows.map((r) => {
+        const mid = r.y + 36;
+        return (
+          <g key={r.data}>
+            <path className="d-wire" d={`M90,110 C98,110 96,${mid} 104,${mid}`} />
+            <rect className="d-q" x="104" y={mid - 22} width="108" height="44" rx="12" />
+            <text className="d-m" x="158" y={mid - 4} textAnchor="middle">{r.q[0]}</text>
+            <text className="d-m" x="158" y={mid + 12} textAnchor="middle">{r.q[1]}</text>
+            <path className="d-wire d-green" d={`M212,${mid} L230,${mid}`} strokeWidth="1.6" />
+            <polygon points={`237,${mid} 229,${mid - 4} 229,${mid + 4}`} className="d-arrow" />
+            <rect className="d-coll" x="237" y={r.y} width="150" height="72" rx="6" />
+            <text className="d-t" x="312" y={r.y + 18} textAnchor="middle">{r.title}</text>
+            {r.lines.map((line, i) => (
+              <text key={i} className="d-s" x="245" y={r.y + 36 + i * 14}>{line}</text>
+            ))}
+            <path className="d-wire d-green" d={`M387,${mid} L402,${mid}`} strokeWidth="1.6" />
+            <polygon points={`409,${mid} 401,${mid - 4} 401,${mid + 4}`} className="d-arrow" />
+            <rect className="d-db" x="409" y={mid - 23} width="104" height="46" rx="6" />
+            <text className="d-t" x="461" y={mid - 3} textAnchor="middle">{r.data}</text>
+            <text className="d-s" x="461" y={mid + 13} textAnchor="middle">{r.op}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Art. 7 references Art. 6, stored in reverse on Art. 6; Art. 8 references nothing. */
 export function RefGraph({ d }: { d: D }) {
   return (
     <svg className="mini" viewBox="0 0 520 150" role="img" aria-label={`${d.art7} → ${d.art6}`}>

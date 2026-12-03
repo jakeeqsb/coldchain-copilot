@@ -90,23 +90,18 @@ A link end (`from`, `to`) is one of three things, and `catalog.py` rejects anyth
 { _id: "rel:references", kind: "linkType", from: "Clause",   to: "Clause", traverse: "follow_references" }
 ```
 
-`references` is the only multi-hop link, so it is the only one with a `traverse` function. `follow_references` (`ontology.dependent_clauses`) walks it in reverse with `$graphLookup`:
+`references` is the only multi-hop link, so it is the only one with a `traverse` function. The walk happens when clauses are written, not when they are read: `catalog.followed_by` follows `references` in reverse, down to depth `MAX_REFERENCE_DEPTH` (2; depth 0 is direct), and the seed script stores the result on each clause. `follow_references` (`ontology.dependent_clauses`) then just reads the field:
 
 ```js
-db.clauses.aggregate([
-  { $match: { clauseId: "blueharbor-live-fish-v1-art6" } },
-  { $graphLookup: {
-      from: "clauses",
-      startWith: "$clauseId",
-      connectFromField: "clauseId",
-      connectToField: "references",          // who references me?
-      as: "dependents",
-      maxDepth: 2,
-      depthField: "depth"
-  }}
-])
-// → art7 (depth 0): quality inspection depends on art6
+// clauses.json: art7 says what it depends on
+{ clauseId: "blueharbor-live-fish-v1-art7", references: ["blueharbor-live-fish-v1-art6"] }
+
+// seeded: art6 says what follows it (depth 0 = direct)
+{ clauseId: "blueharbor-live-fish-v1-art6",
+  followedBy: [{ clauseId: "blueharbor-live-fish-v1-art7", depth: 0 }] }
 ```
+
+References change only when a contract version is registered, and versions are immutable, so the stored list does not drift. The traverser registry is still the swap point: registering a graph-database function under `follow_references` changes nothing else.
 
 **Graph database swap point.** If deeper traversal is ever needed, only this function changes: register a graph-database implementation under `follow_references` (or behind a future `graph_engine` chosen by configuration). Definitions, rules, data, and every other function stay in MongoDB. See [decisions.md § 4](./decisions.md).
 
@@ -232,10 +227,10 @@ Conditions combine with AND only. An article that cannot be expressed in this fo
 | Step | What | Uses |
 |---|---|---|
 | 1. Object | Read the shipment and its period (start field → end field, or now while the end is empty) with `engine.load_object` | object type `Shipment`: `collection`, `key`, `period` |
-| 2. Clauses | Approved clauses of its contract version, plus contract-free clauses whose `appliesTo` meets the cargo class or its ancestors; each joined with its source text from `knowledge` (`$lookup` on `chunkId`) | classes, links, `ontology.applicable_clauses` |
+| 2. Clauses | Approved clauses of its contract version, plus contract-free clauses whose `appliesTo` meets the cargo class or its ancestors, with one `find`; each already holds its source text, copied from `knowledge` at seed time | classes, links, `ontology.applicable_clauses` |
 | 3. Detect | With `engine.detect_events`, run each event type's `detector` once, plus its `causes` when it has events, and attach causes; check `requiresFields` were collected | event types (`detector`, `causes`) → `registry.DETECTORS` |
 | 4. Compare | Compare each clause's conditions with the measures; attach `source`, and `text` for triggered and unresolved results | rules + `rules.py`, `engine.attach_sources` |
-| 5. Follow | For each triggered clause, list clauses that reference it | link `references` → `registry.TRAVERSERS` |
+| 5. Follow | For each triggered clause, read the clauses that reference it from its `followedBy` | link `references` → `registry.TRAVERSERS` |
 | 6. Act | For each triggered clause, run its action type's handler | action types → `registry.ACTIONS` |
 
 Step 4 statuses:
@@ -284,5 +279,5 @@ The seed uses a fixed virtual clock for outside temperature, so the values above
 - **New cargo, no new code.** Add `cargo:frozen_squid` under `cargo:frozen_seafood` and one shipment. Frozen-seafood SOP clauses apply through `ancestors`.
 - **New event type.** Add an `eventType` document and one detector function (a few lines on top of `run_pipeline` or `trend_pipeline`), and register it.
 - **Contract versions.** Add `oceanpeak-tuna` v2 with a different threshold and compare outcomes for the same sensor facts.
-- **Graph engine.** Put traversal behind a `graph_engine` interface and choose `$graphLookup` or a graph database by configuration. Only step 5 changes.
+- **Graph engine.** Put traversal behind a `graph_engine` interface and choose the precomputed `followedBy` or a graph database by configuration. Only step 5 changes.
 - **AI-assisted clause extraction.** An LLM drafts each clause from its source text using only this ontology's vocabulary, the draft is validated automatically and stored with `review.status: "pending"`, and a person approves it before it is used. The data model already supports this (`review.status`, `chunkId`), so adding it needs one script (`extract_clauses.py`), not a schema change.

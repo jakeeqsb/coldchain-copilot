@@ -15,12 +15,15 @@ from coldchain_copilot.catalog import (
     Catalog,
     CatalogError,
     chunk_id,
+    clause_documents,
     doc_chunk_ids,
     find_catalog_problems,
+    followed_by,
     load_catalog,
     parse_frontmatter,
     validate_catalog,
 )
+from coldchain_copilot.ingest import chunk_documents
 
 ART6 = "blueharbor-live-fish-v1-art6"  # excursion >= 15 consecutive min, notify
 ART7 = "blueharbor-live-fish-v1-art7"  # chained to art6 via clauseTriggered
@@ -140,6 +143,10 @@ def _period_field_not_a_property(c: Catalog) -> None:
     ontology_doc(c, "Shipment")["period"]["end"] = "arrivedAt"
 
 
+def _derived_field_by_hand(c: Catalog) -> None:
+    clause(c, ART6)["followedBy"] = []
+
+
 def _chained_clause_not_in_references(c: Catalog) -> None:
     clause(c, ART7)["references"] = []
 
@@ -190,6 +197,8 @@ BROKEN_CASES: list[tuple[str, Callable[[Catalog], None], list[str]]] = [
     ("cargoType without prefix", _cargo_without_prefix,
      ["SHP-101: cargoType live_fish is not a cargo class",
       "SHP-101: no cargo spec for live_fish"]),
+    ("derived field written by hand", _derived_field_by_hand,
+     [f"{ART6}: followedBy is computed at seed time; remove it from clauses.json"]),
 ]
 
 
@@ -220,6 +229,50 @@ def test_validate_raises_with_every_problem(catalog: Catalog, chunk_ids: set[str
 
 def test_validate_passes_on_real_catalog(catalog: Catalog, chunk_ids: set[str]) -> None:
     validate_catalog(catalog, chunk_ids)  # does not raise
+
+
+# ------------------------------------------------------- derived clause fields
+
+
+def refs(clause_id: str, *references: str) -> dict:
+    return {"clauseId": clause_id, "references": list(references)}
+
+
+def test_real_catalog_art6_is_followed_by_art7(catalog: Catalog) -> None:
+    follows = followed_by(catalog.clauses)
+
+    assert follows[ART6] == [{"clauseId": ART7, "depth": 0}]
+    assert follows[ART7] == []
+    assert set(follows) >= {c["clauseId"] for c in catalog.clauses}
+
+
+def test_followed_by_walks_references_in_reverse_with_depth() -> None:
+    # c relies on b, b relies on a; d relies on a directly.
+    clauses = [refs("a"), refs("b", "a"), refs("c", "b"), refs("d", "a")]
+
+    assert followed_by(clauses)["a"] == [
+        {"clauseId": "b", "depth": 0}, {"clauseId": "d", "depth": 0}, {"clauseId": "c", "depth": 1}]
+    assert followed_by(clauses)["b"] == [{"clauseId": "c", "depth": 0}]
+
+
+def test_followed_by_stops_at_max_depth_and_on_cycles() -> None:
+    chain = [refs("a"), refs("b", "a"), refs("c", "b"), refs("d", "c")]
+    assert [f["clauseId"] for f in followed_by(chain, max_depth=1)["a"]] == ["b", "c"]
+
+    cycle = [refs("a", "b"), refs("b", "a")]
+    assert followed_by(cycle) == {"a": [{"clauseId": "b", "depth": 0}], "b": [{"clauseId": "a", "depth": 0}]}
+
+
+def test_clause_documents_store_source_text_and_dependents(catalog: Catalog, docs_dir: Path) -> None:
+    before = [dict(c) for c in catalog.clauses]
+    docs = {d["clauseId"]: d for d in clause_documents(catalog.clauses, chunk_documents(docs_dir))}
+
+    art6 = docs[ART6]
+    assert art6["source"].endswith("§ Article 6")
+    assert "15 consecutive minutes" in art6["text"]
+    assert art6["followedBy"] == [{"clauseId": ART7, "depth": 0}]
+    assert all({"source", "text", "followedBy"} <= d.keys() for d in docs.values())
+    assert catalog.clauses == before  # the catalog itself is not modified
 
 
 # ------------------------------------------------------------------- chunk ids

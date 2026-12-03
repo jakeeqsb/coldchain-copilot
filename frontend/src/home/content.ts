@@ -75,7 +75,7 @@ export const COPY: Record<Language, Copy> = {
       ["근거는 맞는 계약에서", "배송에 배정된 계약 버전의 조항만 씁니다."],
       ["근거가 없으면 결론도 없습니다", "판단할 데이터가 없으면 '의무 없음'이 아니라 '확인 필요'입니다."],
     ],
-    stack: "MongoDB Atlas (Time Series · Vector Search · $lookup · $graphLookup) · Voyage AI · LangGraph · 도구 호출 LLM",
+    stack: "MongoDB Atlas (Time Series · Vector Search · Document Model) · Voyage AI · LangGraph · 도구 호출 LLM",
   },
   en: {
     eyebrow: "MongoDB operational ontology + AI",
@@ -120,6 +120,6 @@ export const COPY: Record<Language, Copy> = {
       ["Evidence from the right contract", "Only clauses from the contract version assigned to the shipment are used."],
       ["No evidence, no conclusion", "When data is missing, the answer is \"needs confirmation\", never \"no obligation\"."],
     ],
-    stack: "MongoDB Atlas (Time Series · Vector Search · $lookup · $graphLookup) · Voyage AI · LangGraph · a tool-calling LLM",
+    stack: "MongoDB Atlas (Time Series · Vector Search · Document Model) · Voyage AI · LangGraph · a tool-calling LLM",
   },
 };

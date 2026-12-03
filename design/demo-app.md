@@ -30,7 +30,7 @@ agent answers in the UI language.
 | **Operations** | Fleet strip; temperature comparison across the fleet; per-shipment measurement dashboard (temperature with its allowed band, power, door, over-range spans); chat with a streamed answer, the charts for that answer, and the engine trace | Read APIs, ask stream |
 | **Ontology** | High level: a graph of object types, cargo classes, event and action types, and their link types. Click a type to drill into an entity graph (shipments, reefers, clauses, parties) with kind, shipment, status, and search filters, plus a relation table | Ontology APIs |
 | **Architecture** | The components and MongoDB collections; picking a flow (obligations, briefing, search) lights the path and the collections it reads | Static, plus the last trace |
-| **Why MongoDB** | One card per feature used (Time Series, `$setWindowFields`, `$vectorSearch`, `$lookup`, `$graphLookup`, checkpoints) with the real pipeline | Static |
+| **Why MongoDB** | Five sections: the usual five-store setup next to this one cluster; why RAG alone is not enough; one modeling story per kind of data (time series, polymorphic clauses, ontology, verdict + copied text, precomputed references, vector search, checkpoints) with real documents; how the cluster scales in four stages; and what MongoDB does and does not do | Static |
 
 Answer charts are chosen by code from the tool results, not by the LLM
 (rule G1). For example, a `find_excursions` result draws the reefer's

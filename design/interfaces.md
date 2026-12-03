@@ -199,9 +199,9 @@ The same calls the model used to make for a briefing, in two rounds (fleet tools
       deadline: "2026-10-15T01:12:00Z", deadlineLocal: "2026-10-15 10:12 KST",
       basis: [{ measure: "consecutiveMinutes", op: "gte", required: 15, actual: 24, met: true }],
       chunkId: "blueharbor-live-fish-v1-article-6",
-      source: "BlueHarbor Fisheries Live Fish Transport Contract § Article 6",   // $lookup on knowledge
+      source: "BlueHarbor Fisheries Live Fish Transport Contract § Article 6",   // stored on the clause (copied from knowledge)
       text: "Article 6: Notification of Temperature Excursion\n\nIf the internal temperature ...",
-      follows: ["blueharbor-live-fish-v1-art7"] },          // via follow_references ($graphLookup)
+      follows: ["blueharbor-live-fish-v1-art7"] },          // the clause's followedBy, via follow_references
     { clauseId: "blueharbor-live-fish-v1-art7", status: "triggered",
       basis: [{ dependsOn: "blueharbor-live-fish-v1-art6" }], ... },
     { clauseId: "blueharbor-live-fish-v1-art8", status: "not_triggered",
@@ -211,7 +211,7 @@ The same calls the model used to make for a briefing, in two rounds (fleet tools
 }
 ```
 
-The tool is `engine.evaluate_shipment` without its `actions` (the handlers' briefing items, which repeat the triggered results); only serialization is added. Every result has `source` for citing; `triggered` and `unresolved` results also have the clause `text`, so the answer quotes it without a `get_clause` call. Both are joined from `knowledge` by `chunkId` with `$lookup` when the clauses are selected: the clause names its chunk exactly, so this is a key join, not a vector search. Internally the engine runs the `detector` of every event type the selected clauses need, including door openings and compressor stops, so no extra LLM tool is needed for them. `status` is one of `triggered`, `not_triggered`, `unresolved`. For `unresolved`, `basis` names what is missing (`{ missingData: "event:humidity_breach" }` or `{ missingMeasure: "..." }`). Steps and rules: [ontology.md § 5](./ontology.md#5-execution-enginepy).
+The tool is `engine.evaluate_shipment` without its `actions` (the handlers' briefing items, which repeat the triggered results); only serialization is added. Every result has `source` for citing; `triggered` and `unresolved` results also have the clause `text`, so the answer quotes it without a `get_clause` call. Both are copied from `knowledge` into the clause by `chunkId` when the clauses are written, so selecting the clauses already returns them: the clause names its chunk exactly, so this is a key copy, not a vector search. Internally the engine runs the `detector` of every event type the selected clauses need, including door openings and compressor stops, so no extra LLM tool is needed for them. `status` is one of `triggered`, `not_triggered`, `unresolved`. For `unresolved`, `basis` names what is missing (`{ missingData: "event:humidity_breach" }` or `{ missingMeasure: "..." }`). Steps and rules: [ontology.md § 5](./ontology.md#5-execution-enginepy).
 
 ## Ad Hoc
 

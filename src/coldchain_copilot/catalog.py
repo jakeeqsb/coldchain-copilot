@@ -6,7 +6,9 @@ is defined in the ontology and every clause points to real source text in
 ``docs/``. The ontology only works if every function name it uses (detector,
 traverser, action handler) is registered in ``registry.py``. This module
 checks those links so a typo fails at seed time instead of silently
-producing ``not_triggered`` later.
+producing ``not_triggered`` later. It also builds the clause documents that
+get written, with their source text and dependents stored alongside
+(:func:`clause_documents`), so evaluation reads one document per clause.
 
 Paths are passed in by the caller; this module does not guess where the
 repository lives. Scripts take them from ``DATA_DIR`` and ``DOCS_DIR`` in
@@ -31,6 +33,12 @@ from . import registry
 
 COMPARISON_OPS = frozenset({"eq", "gt", "gte", "lt", "lte"})
 """Operators a clause condition may use (see design/ontology.md §4)."""
+
+DERIVED_CLAUSE_FIELDS = ("source", "text", "followedBy")
+"""Clause fields computed at write time by :func:`clause_documents`, never written by hand."""
+
+MAX_REFERENCE_DEPTH = 2
+"""Deepest ``followedBy`` entry: 0 for direct dependents, 1 for theirs, and so on."""
 
 _FRONTMATTER_LINE = re.compile(r"^(\w+):\s*(.+)$", re.MULTILINE)
 _UNIT_HEADING = re.compile(r"^## (Article|Section) (\d+):", re.MULTILINE)
@@ -162,6 +170,7 @@ def find_catalog_problems(catalog: Catalog, chunk_ids: set[str]) -> list[str]:
 
     Clause checks:
         * ``chunkId`` exists in the source documents.
+        * No ``DERIVED_CLAUSE_FIELDS``: those are computed when clauses are written.
         * ``appliesTo`` classes, ``action.type``, and ``action.party`` are
           defined in the ontology.
         * ``references`` and ``clauseTriggered`` name existing clauses, and a
@@ -250,6 +259,9 @@ def find_catalog_problems(catalog: Catalog, chunk_ids: set[str]) -> list[str]:
             problems.append(f"{cid}: unknown action {action['type']}")
         if action["party"] not in parties:
             problems.append(f"{cid}: unknown party {action['party']}")
+        for field in DERIVED_CLAUSE_FIELDS:
+            if field in clause:
+                problems.append(f"{cid}: {field} is computed at seed time; remove it from clauses.json")
         for ref in clause.get("references", []):
             if ref not in clause_ids:
                 problems.append(f"{cid}: references unknown clause {ref}")
@@ -302,3 +314,67 @@ def validate_catalog(catalog: Catalog, chunk_ids: set[str]) -> None:
     problems = find_catalog_problems(catalog, chunk_ids)
     if problems:
         raise CatalogError(problems)
+
+
+def followed_by(clauses: list[Doc], max_depth: int = MAX_REFERENCE_DEPTH) -> dict[str, list[Doc]]:
+    """Lists, for every clause, the clauses that build on it, directly or indirectly.
+
+    ``references`` points from a dependent clause to the clause it relies on
+    (BlueHarbor Art. 7 references Art. 6). This walks the edge in reverse,
+    once, when clauses are written, so evaluating a shipment never has to:
+    a triggered clause already carries the clauses that follow it. The same
+    idea as a cargo class storing its ``ancestors``.
+
+    Args:
+        clauses: Every clause, each with ``clauseId`` and optional ``references``.
+        max_depth: Deepest entry kept; a cycle stops at the first repeat.
+
+    Returns:
+        Clause id → ``[{"clauseId", "depth"}]`` sorted by depth, then id;
+        an empty list for a clause nothing references.
+    """
+    dependents: dict[str, list[str]] = {c["clauseId"]: [] for c in clauses}
+    for clause in clauses:
+        for ref in clause.get("references", []):
+            dependents.setdefault(ref, []).append(clause["clauseId"])
+
+    result: dict[str, list[Doc]] = {}
+    for start in dependents:
+        found: list[Doc] = []
+        seen, frontier = {start}, [start]
+        for depth in range(max_depth + 1):
+            frontier = sorted({d for cid in frontier for d in dependents.get(cid, [])} - seen)
+            seen.update(frontier)
+            found += [{"clauseId": cid, "depth": depth} for cid in frontier]
+        result[start] = found
+    return result
+
+
+def clause_documents(clauses: list[Doc], chunks: list[Doc]) -> list[Doc]:
+    """Returns the clause documents to write: each clause plus its derived fields.
+
+    A verdict needs the clause, its source text, and the clauses that follow
+    it, every time. Those are fixed once a contract version is approved, so
+    they are stored together here instead of joined on every evaluation:
+    ``source`` and ``text`` are copied from the clause's chunk, and
+    ``followedBy`` comes from :func:`followed_by`.
+
+    Args:
+        clauses: Validated catalog clauses (not modified).
+        chunks: Output of ``ingest.chunk_documents``: the same chunks
+            ``knowledge`` holds, without embeddings.
+
+    Returns:
+        New clause documents, in catalog order.
+    """
+    by_chunk = {chunk["chunkId"]: chunk for chunk in chunks}
+    follows = followed_by(clauses)
+    return [
+        {
+            **clause,
+            "source": by_chunk[clause["chunkId"]]["source"],
+            "text": by_chunk[clause["chunkId"]]["text"],
+            "followedBy": follows[clause["clauseId"]],
+        }
+        for clause in clauses
+    ]

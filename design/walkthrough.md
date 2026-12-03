@@ -25,9 +25,8 @@ sequenceDiagram
   LLM-->>Agent: call evaluate_obligations(SHP-102)
   Agent->>Gateway: call("evaluate_obligations", ...)
   Gateway->>Engine: evaluate_shipment("SHP-102")
-  Engine->>DB: shipment, clauses + $lookup text
+  Engine->>DB: find shipment, find clauses (text + followedBy stored)
   Engine->>DB: aggregate readings (detectors)
-  Engine->>DB: $graphLookup on references
   Engine-->>Gateway: nine results
   Gateway-->>Agent: JSON, times with KST strings
   Agent->>LLM: thread + tool result
@@ -60,10 +59,10 @@ The `tools` node hands the call to `gateway.call("evaluate_obligations", {"shipm
 | Step | Reads from the ontology | Asks MongoDB | For SHP-102 |
 |---|---|---|---|
 | 1. Object | `Shipment`: collection, key, period | `shipments.find_one` | RF-02, live fish, BlueHarbor v1, in transit: the period runs from departure to now |
-| 2. Clauses | `cargo:live_fish` and its ancestors | `clauses` `$match`, then `$lookup` on `knowledge` by `chunkId` | Nine clauses: BlueHarbor Art. 6, 7, 8; SOP § 2, 3, 4; manual § 2, 3, 4. Each with its source name and text |
+| 2. Clauses | `cargo:live_fish` and its ancestors | `clauses.find` (no join) | Nine clauses: BlueHarbor Art. 6, 7, 8; SOP § 2, 3, 4; manual § 2, 3, 4. Each already holds its source name and text, copied at seed time |
 | 3. Detect | each event type's `detector`, `requiresFields`, `causes` | `readings` aggregation, once per detector | One excursion: above, 24 min, peak about 8.2 °C. A 30-minute compressor stop overlaps it, so `cause` is `cause:compressor_stop` |
 | 4. Compare | (conditions are in the clauses) | — | Art. 6: 24 ≥ 15 consecutive minutes, **triggered**, deadline 60 min after the start. Art. 8: 24 < 30 cumulative minutes, not triggered |
-| 5. Follow | `rel:references` → `follow_references` | `$graphLookup` on `clauses.references` | Art. 7 references Art. 6, so Art. 6 `follows: [art7]`, and Art. 7 is triggered with it |
+| 5. Follow | `rel:references` → `follow_references` | — (reads `followedBy` from the clause) | Art. 7 references Art. 6, so Art. 6 was seeded with `followedBy: [art7]`; the result gets `follows: [art7]`, and Art. 7 is triggered with it |
 | 6. Act | each action type's `handler` | — | Five briefing items, one per triggered clause |
 
 Nothing is stored. The next call aggregates the readings again, so a corrected reading changes the next answer.
